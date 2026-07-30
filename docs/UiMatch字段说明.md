@@ -1,0 +1,135 @@
+# UiMatch 记录字段说明
+
+每场押注斗蛐蛐（以及促织大会等使用战斗界面的对战）按三局两胜进行，**每一局**产生一条 `UiMatch` 记录，追加写入 `Mod/ququ-data/cricket_battles.jsonl`，一行一条 JSON。
+
+## 顶层结构
+
+```json
+{
+  "Kind": "UiMatch",
+  "Time": "2026-07-30 21:07:03",
+  "Match": 1,
+  "ResultText": "SelfWin",
+  "Self":  { "Name": "...", "Initial": {...}, "Final": {...} },
+  "Enemy": { "Name": "...", "Initial": {...}, "Final": {...} }
+}
+```
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `Kind` | string | 记录类型，固定为 `"UiMatch"`（同一文件里还有 `WagerBattle` 整场结算、`EventBattle` 事件模拟战两种） |
+| `Time` | string | 记录写入时间，`yyyy-MM-dd HH:mm:ss`，本机时间 |
+| `Match` | int | 第几局，从 1 开始（一场最多 3 局） |
+| `ResultText` | string | 本局胜负：`SelfWin` = 太吾方胜，`EnemyWin` = 对方胜，`Unknown` = 未能判定 |
+| `Self` | object | 太吾（玩家）的蛐蛐 |
+| `Enemy` | object | 对手 NPC 的蛐蛐 |
+
+`Self` / `Enemy` 结构相同：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `Name` | string | 蛐蛐名字（如"紫牙青"） |
+| `Initial` | object | **本局开始时**的状态快照 |
+| `Final` | object | **本局结束时**的状态快照 |
+
+## Initial / Final 状态快照
+
+两个快照结构相同。注意：战斗中被技能临时改变的属性会反映在 `Final` 里，`Initial` 是入局时的基础值。
+
+| 字段 | 类型 | 游戏内名称 | 含义 |
+|---|---|---|---|
+| `Grade` | int | 品级 | 促织品级，1 最高（一品），9 最低 |
+| `Hp.Current` / `Hp.Max` | int | 耐力 | 三条战败资源之一；被"角力"攻击削减。归零则战败 |
+| `Sp.Current` / `Sp.Max` | int | 斗性 | 三条战败资源之一；被"气势"攻击削减。归零则战败 |
+| `Durability.Current` / `Durability.Max` | int | 耐久 | 三条战败资源之一；被"牙钳"攻击削减。归零则促织死亡 |
+| `Vigor` | int | 气势 | 攻击属性，攻击时削减对方斗性 |
+| `Strength` | int | 角力 | 攻击属性，攻击时削减对方耐力 |
+| `Bite` | int | 牙钳 | 攻击属性，攻击时削减对方耐久 |
+| `Damage` | int | 伤害 | 隐藏战斗属性 |
+| `Deadliness` | int | 致命 | 隐藏战斗属性 |
+| `Cripple` | int | 致残 | 隐藏战斗属性 |
+| `Defense` | int | 防御 | 隐藏战斗属性 |
+| `DamageReduce` | int | 减伤 | 隐藏战斗属性 |
+| `Counter` | int | 反击 | 隐藏战斗属性 |
+| `Skill` | string | 促织技能 | 战斗技能枚举名（见下表），无技能时为 `None` |
+| `Injury` | object | 伤势 | 负值，按对应属性削弱蛐蛐（见下） |
+| `IsFail` | bool | 战败 | 耐力/斗性/耐久任一耗尽即为 true（`Final` 中有意义） |
+| `IsDie` | bool | 战死 | 耐久归零，促织死亡（`Final` 中有意义） |
+
+`Injury` 子字段：`Hp`（耐力伤势）、`Sp`（斗性伤势）、`Vigor`（气势伤势）、`Strength`（角力伤势）、`Bite`（牙钳伤势）。`Initial` 中的伤势是本局开始前就有的旧伤，`Final` 与 `Initial` 的差值是本局新受的伤。
+
+## Skill 枚举
+
+`Skill` 是后端枚举 `ECricketCombatSkillType` 的名字。枚举值与游戏内中文技能名对照如下（按枚举顺序对应 `CricketSkill_language.txt` 的 Name_0~Name_21，即从枚举值 1 开始依次对应，此对应关系未逐一实测）：
+
+| 枚举名 | 中文名（推断） |
+|---|---|
+| `None` | 无技能 |
+| `ExtraWager` | 让手 |
+| `HalfFallenCritical` | 毒锥 |
+| `AdvanceParry` | 招架 |
+| `NormalAttackAlwaysVigor` | 摄魂 |
+| `AvoidCriticalParry` | 驰骋 |
+| `AddCriticalDamage` | 养剑 |
+| `RoundStartMakeDamage` | 煌甲 |
+| `CounterDoubleDamage` | 勇烈 |
+| `CombatStartMakeDamage` | 赤煞 |
+| `AcceptDamageRecover` | 无相 |
+| `CounterAddStrength` | 反戈 |
+| `MutualDamage` | 舍身 |
+| `AttackAddBite` | 破势 |
+| `ParryMakeDamage` | 百战 |
+| `HalfFallenAddProperty` | 王血 |
+| `RoundStartAddProperty` | 异血 |
+| `CriticalRecover` | 幻形 |
+| `VigorAddVigor` | 极势 |
+| `PreventSkill` | 净天 |
+| `RoundStartReduceProperty` | 威严 |
+| `LoopCriticalParry` | 焚莲 |
+| `BeHitAddProperty` | 逆命 |
+
+## 完整示例
+
+```json
+{
+  "Kind": "UiMatch",
+  "Time": "2026-07-30 21:07:03",
+  "Match": 1,
+  "ResultText": "SelfWin",
+  "Self": {
+    "Name": "紫牙青",
+    "Initial": {
+      "Grade": 3,
+      "Hp": { "Current": 120, "Max": 120 },
+      "Sp": { "Current": 100, "Max": 100 },
+      "Durability": { "Current": 60, "Max": 80 },
+      "Vigor": 55, "Strength": 40, "Bite": 48,
+      "Damage": 10, "Deadliness": 5, "Cripple": 3,
+      "Defense": 8, "DamageReduce": 4, "Counter": 6,
+      "Skill": "AdvanceParry",
+      "Injury": { "Hp": 0, "Sp": -5, "Vigor": 0, "Strength": 0, "Bite": 0 },
+      "IsFail": false, "IsDie": false
+    },
+    "Final": {
+      "Grade": 3,
+      "Hp": { "Current": 84, "Max": 120 },
+      "Sp": { "Current": 100, "Max": 100 },
+      "Durability": { "Current": 52, "Max": 80 },
+      "Vigor": 55, "Strength": 40, "Bite": 48,
+      "Damage": 10, "Deadliness": 5, "Cripple": 3,
+      "Defense": 8, "DamageReduce": 4, "Counter": 6,
+      "Skill": "AdvanceParry",
+      "Injury": { "Hp": -2, "Sp": -5, "Vigor": 0, "Strength": 0, "Bite": -1 },
+      "IsFail": false, "IsDie": false
+    }
+  },
+  "Enemy": { "Name": "...", "Initial": { "...": "..." }, "Final": { "...": "..." } }
+}
+```
+
+## 备注
+
+- 中文属性名取自游戏官方文本（`ui_language.txt` 的 `LK_Cricket_Property_*` / `LK_Cricket_HiddenProperty_*`）。
+- 三条战败资源的判定来自游戏逻辑：`IsHalfFailHp/IsHalfFailSp/IsHalfFailDurability`（降至一半触发半败类技能）、归零战败。
+- 数据捕获点：前端 `CricketCombatContext.Simulate()` 前后快照 + `CricketCombatBlackBoard.StartCombat()` 取双方名字与归属。
+- 数值均为 int；`Time` 为本机时钟，精确到秒。
