@@ -1,15 +1,20 @@
 using GameData.Domains;
 using GameData.Utilities;
+using HarmonyLib;
 using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData
 {
-    [PluginConfig("QuquData", "ququ", "0.1.0")]
+    [PluginConfig("QuquData", "ququ", "0.2.0")]
     public class Plugin : TaiwuRemakePlugin
     {
+        private Harmony _harmony;
+
         public override void Initialize()
         {
-            AdaptableLog.Info("[ququ-data] Mod initialized.");
+            _harmony = new Harmony("ququ.data");
+            _harmony.PatchAll(typeof(Plugin).Assembly);
+            AdaptableLog.Info($"[ququ-data] Mod initialized. Cricket battle log -> {CricketBattleRecorder.LogPath}");
         }
 
         public override void OnLoadedArchiveData()
@@ -22,6 +27,7 @@ namespace QuquData
 
         public override void Dispose()
         {
+            _harmony?.UnpatchSelf();
             AdaptableLog.Info("[ququ-data] Mod disposed.");
         }
     }

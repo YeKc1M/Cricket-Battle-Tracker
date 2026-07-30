@@ -1,10 +1,13 @@
 return {
 	Title = "ququ-data",
 	Author = "ququ",
-	Version = "0.1.0.0",
-	Description = "本地开发的后端数据 Mod（HelloWorld 骨架）。",
+	Version = "0.2.0.0",
+	Description = "本地开发的后端数据 Mod：记录每场斗蛐蛐的双方信息、初始/结束状态和胜负，输出到 Mod/ququ-data/cricket_battles.jsonl。",
 	BackendPlugins = {
 		[1] = "QuquDataBackend.dll",
+	},
+	FrontendPlugins = {
+		[1] = "QuquDataFrontend.dll",
 	},
 	FileId = 0,
 	Source = 0,

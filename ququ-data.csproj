@@ -8,10 +8,19 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
+  <!-- 前端插件是独立项目，不编入后端 dll -->
+  <ItemGroup>
+    <Compile Remove="frontend/**/*.cs" />
+  </ItemGroup>
+
   <!-- 引用游戏后端的程序集（相对路径，Private=false 表示只用于编译，不复制到输出） -->
   <ItemGroup>
     <Reference Include="TaiwuModdingLib">
       <HintPath>..\Backend\TaiwuModdingLib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>..\Backend\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="GameData">

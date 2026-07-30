@@ -1,0 +1,291 @@
+using System;
+using System.IO;
+using System.Text;
+using Game.Views.Cricket.Combat;
+using GameData.Combat.Cricket;
+using HarmonyLib;
+using TaiwuModdingLib.Core.Plugin;
+
+namespace QuquData.Frontend
+{
+    [PluginConfig("QuquDataFrontend", "ququ", "0.2.0")]
+    public class FrontendPlugin : TaiwuRemakePlugin
+    {
+        private Harmony _harmony;
+
+        public override void Initialize()
+        {
+            _harmony = new Harmony("ququ.data.frontend");
+            _harmony.PatchAll(typeof(FrontendPlugin).Assembly);
+            CricketMatchRecorder.Init();
+        }
+
+        public override void Dispose()
+        {
+            _harmony?.UnpatchSelf();
+        }
+    }
+
+    /// <summary>一只蛐蛐在战斗某一时刻的完整状态快照。</summary>
+    internal sealed class CricketStateSnapshot
+    {
+        public long RuntimeId;
+        public int Grade;
+        public int CoreHp, CoreSp, Vigor, Strength, Bite, Deadliness;
+        public int Damage, Cripple, Defense, DamageReduce, Counter;
+        public int Hp, Sp, Durability, MaxDurability;
+        public string Skill;
+        public int InjuryHp, InjurySp, InjuryVigor, InjuryStrength, InjuryBite;
+        public bool IsFail, IsDie;
+
+        public static CricketStateSnapshot From(CricketCombatData data)
+        {
+            CricketCore core = data.Core;
+            CricketInjury injury = data.Injury;
+            return new CricketStateSnapshot
+            {
+                RuntimeId = data.RuntimeId,
+                Grade = data.Grade,
+                CoreHp = core.Hp,
+                CoreSp = core.Sp,
+                Vigor = core.Vigor,
+                Strength = core.Strength,
+                Bite = core.Bite,
+                Deadliness = core.Deadliness,
+                Damage = core.Damage,
+                Cripple = core.Cripple,
+                Defense = core.Defense,
+                DamageReduce = core.DamageReduce,
+                Counter = core.Counter,
+                Hp = data.Hp,
+                Sp = data.Sp,
+                Durability = data.Durability,
+                MaxDurability = data.MaxDurability,
+                Skill = data.Skill.ToString(),
+                InjuryHp = injury.Hp,
+                InjurySp = injury.Sp,
+                InjuryVigor = injury.Vigor,
+                InjuryStrength = injury.Strength,
+                InjuryBite = injury.Bite,
+                IsFail = data.IsFail,
+                IsDie = data.IsDie,
+            };
+        }
+    }
+
+    /// <summary>记录每一局（三局两胜中的一局）蛐蛐对战的双方初始/结束状态和胜负。</summary>
+    internal static class CricketMatchRecorder
+    {
+        private static string _logFilePath;
+
+        // Simulate 执行前后暂存的快照
+        private static CricketStateSnapshot _initL, _initR, _finalL, _finalR;
+        private static bool? _leftWin;
+
+        public static void Init()
+        {
+            _logFilePath = ResolveLogPath();
+        }
+
+        public static void OnSimulatePrefix(CricketCombatContext context)
+        {
+            try
+            {
+                _initL = CricketStateSnapshot.From(context.CricketL);
+                _initR = CricketStateSnapshot.From(context.CricketR);
+                _finalL = _finalR = null;
+                _leftWin = null;
+            }
+            catch (Exception)
+            {
+                // 记录失败不影响游戏
+            }
+        }
+
+        public static void OnSimulatePostfix(CricketCombatContext context)
+        {
+            try
+            {
+                _finalL = CricketStateSnapshot.From(context.CricketL);
+                _finalR = CricketStateSnapshot.From(context.CricketR);
+                foreach (CricketCombatLog log in context.Logs)
+                {
+                    if (log is CricketCombatLogCombatEnd end)
+                        _leftWin = end.Win;
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        public static void OnStartCombatPostfix(CricketCombatBlackBoard blackBoard)
+        {
+            try
+            {
+                if (_initL == null || _finalL == null)
+                    return;
+
+                CricketCombatDisplayData self = blackBoard.SelfCricket;
+                CricketCombatDisplayData enemy = blackBoard.EnemyCricket;
+                long selfId = self.Data.RuntimeId;
+
+                // CricketCombatContext 构造时左边是 Self，但按 RuntimeId 核对一遍更稳妥
+                bool selfIsLeft = _initL.RuntimeId == selfId;
+                CricketStateSnapshot selfInit = selfIsLeft ? _initL : _initR;
+                CricketStateSnapshot selfFinal = selfIsLeft ? _finalL : _finalR;
+                CricketStateSnapshot enemyInit = selfIsLeft ? _initR : _initL;
+                CricketStateSnapshot enemyFinal = selfIsLeft ? _finalR : _finalL;
+
+                bool? selfWin = null;
+                if (_leftWin.HasValue)
+                    selfWin = selfIsLeft == _leftWin.Value;
+
+                var sb = new StringBuilder(1024);
+                sb.Append("{\"Kind\":\"UiMatch\"");
+                AppendJsonField(sb, "Time", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                sb.Append(",\"Match\":").Append(blackBoard.CurrentMatch + 1);
+                AppendJsonField(sb, "ResultText", selfWin.HasValue ? (selfWin.Value ? "SelfWin" : "EnemyWin") : "Unknown");
+                sb.Append(",\"Self\":{\"Name\":");
+                AppendJsonString(sb, self.Name);
+                sb.Append(",\"Initial\":");
+                AppendSnapshot(sb, selfInit);
+                sb.Append(",\"Final\":");
+                AppendSnapshot(sb, selfFinal);
+                sb.Append('}');
+                sb.Append(",\"Enemy\":{\"Name\":");
+                AppendJsonString(sb, enemy.Name);
+                sb.Append(",\"Initial\":");
+                AppendSnapshot(sb, enemyInit);
+                sb.Append(",\"Final\":");
+                AppendSnapshot(sb, enemyFinal);
+                sb.Append('}');
+                sb.Append('}');
+                AppendLine(sb.ToString());
+            }
+            catch (Exception)
+            {
+            }
+            finally
+            {
+                _initL = _initR = _finalL = _finalR = null;
+                _leftWin = null;
+            }
+        }
+
+        private static void AppendSnapshot(StringBuilder sb, CricketStateSnapshot s)
+        {
+            sb.Append("{\"Grade\":").Append(s.Grade);
+            sb.Append(",\"Hp\":").Append(s.Hp).Append('/').Append(s.CoreHp);
+            sb.Append(",\"Sp\":").Append(s.Sp).Append('/').Append(s.CoreSp);
+            sb.Append(",\"Durability\":").Append(s.Durability).Append('/').Append(s.MaxDurability);
+            sb.Append(",\"Vigor\":").Append(s.Vigor);
+            sb.Append(",\"Strength\":").Append(s.Strength);
+            sb.Append(",\"Bite\":").Append(s.Bite);
+            sb.Append(",\"Deadliness\":").Append(s.Deadliness);
+            sb.Append(",\"Damage\":").Append(s.Damage);
+            sb.Append(",\"Cripple\":").Append(s.Cripple);
+            sb.Append(",\"Defense\":").Append(s.Defense);
+            sb.Append(",\"DamageReduce\":").Append(s.DamageReduce);
+            sb.Append(",\"Counter\":").Append(s.Counter);
+            sb.Append(",\"Skill\":");
+            AppendJsonString(sb, s.Skill);
+            sb.Append(",\"Injury\":{\"Hp\":").Append(s.InjuryHp)
+                .Append(",\"Sp\":").Append(s.InjurySp)
+                .Append(",\"Vigor\":").Append(s.InjuryVigor)
+                .Append(",\"Strength\":").Append(s.InjuryStrength)
+                .Append(",\"Bite\":").Append(s.InjuryBite).Append('}');
+            sb.Append(",\"IsFail\":").Append(s.IsFail ? "true" : "false");
+            sb.Append(",\"IsDie\":").Append(s.IsDie ? "true" : "false");
+            sb.Append('}');
+        }
+
+        private static void AppendJsonField(StringBuilder sb, string key, string value)
+        {
+            sb.Append(",\"").Append(key).Append("\":");
+            AppendJsonString(sb, value);
+        }
+
+        private static void AppendJsonString(StringBuilder sb, string value)
+        {
+            if (value == null)
+            {
+                sb.Append("null");
+                return;
+            }
+            sb.Append('"');
+            foreach (char c in value)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ')
+                            sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else
+                            sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+        }
+
+        private static string ResolveLogPath()
+        {
+            // 从前端程序集目录向上找游戏根目录下的 Mod/ququ-data
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (int i = 0; i < 5 && dir != null; i++, dir = dir.Parent)
+            {
+                string candidate = Path.Combine(dir.FullName, "Mod", "ququ-data");
+                if (Directory.Exists(candidate))
+                    return Path.Combine(candidate, "cricket_battles.jsonl");
+            }
+            return Path.Combine(AppContext.BaseDirectory, "cricket_battles.jsonl");
+        }
+
+        private static void AppendLine(string line)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(_logFilePath);
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+                using (var stream = new FileStream(_logFilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                    writer.WriteLine(line);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    /// <summary>战斗模拟前：双方蛐蛐的初始状态。</summary>
+    [HarmonyPatch(typeof(CricketCombatContext), nameof(CricketCombatContext.Simulate))]
+    internal static class CricketSimulatePatch
+    {
+        private static void Prefix(CricketCombatContext __instance)
+        {
+            CricketMatchRecorder.OnSimulatePrefix(__instance);
+        }
+
+        private static void Postfix(CricketCombatContext __instance)
+        {
+            CricketMatchRecorder.OnSimulatePostfix(__instance);
+        }
+    }
+
+    /// <summary>每一局开始时（模拟刚跑完）：把双方名字、归属和快照合并成一条记录。</summary>
+    [HarmonyPatch(typeof(CricketCombatBlackBoard), nameof(CricketCombatBlackBoard.StartCombat))]
+    internal static class CricketStartCombatPatch
+    {
+        private static void Postfix(CricketCombatBlackBoard __instance)
+        {
+            CricketMatchRecorder.OnStartCombatPostfix(__instance);
+        }
+    }
+}

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 前端是 Unity/Mono，目标框架用 netstandard2.1 -->
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>QuquDataFrontend</AssemblyName>
+    <RootNamespace>QuquData.Frontend</RootNamespace>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <!-- 引用游戏前端的程序集（Private=false 表示只用于编译，不复制到输出） -->
+  <ItemGroup>
+    <Reference Include="TaiwuModdingLib">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\TaiwuModdingLib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GameData.Combat.Cricket">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\GameData.Combat.Cricket.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
