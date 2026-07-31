@@ -1,0 +1,79 @@
+# ququ-server 接口测试（VS Code REST Client / JetBrains HTTP Client 均可直接运行）
+# 先启动服务器：cd server && ./ququ-server.exe（默认 127.0.0.1:8080）
+# 注意：POST 的记录是测试数据，会真实写入 ququ.db，介意请用 -db test.db 起一个测试库
+
+@host = http://127.0.0.1:8080
+
+### 上报一条 UiMatch（SelfWin，胜者 = Self = 紫牙青 = 体色正青109 + 部位紫牙66）
+POST {{host}}/api/records
+Content-Type: application/json
+
+{
+  "lines": [
+    "{\"Kind\":\"UiMatch\",\"Time\":\"2026-07-31 12:00:00\",\"ResultText\":\"SelfWin\",\"Self\":{\"Name\":\"紫牙青\",\"ColorId\":109,\"PartId\":66},\"Enemy\":{\"Name\":\"三段锦\",\"ColorId\":-1,\"PartId\":19}}"
+  ]
+}
+
+### 上报多条混合记录（UiMatch 两方向 + EventBattle + WagerBattle）
+POST {{host}}/api/records
+Content-Type: application/json
+
+{
+  "lines": [
+    "{\"Kind\":\"UiMatch\",\"Time\":\"2026-07-31 12:01:00\",\"ResultText\":\"EnemyWin\",\"Self\":{\"Name\":\"紫牙青\",\"ColorId\":109,\"PartId\":66},\"Enemy\":{\"Name\":\"三段锦\",\"ColorId\":-1,\"PartId\":19}}",
+    "{\"Kind\":\"UiMatch\",\"Time\":\"2026-07-31 12:02:00\",\"ResultText\":\"SelfWin\",\"Self\":{\"Name\":\"三段锦\",\"ColorId\":-1,\"PartId\":19},\"Enemy\":{\"Name\":\"紫牙青\",\"ColorId\":109,\"PartId\":66}}",
+    "{\"Kind\":\"EventBattle\",\"Time\":\"2026-07-31 12:03:00\",\"Result\":0}",
+    "{\"Kind\":\"WagerBattle\",\"Time\":\"2026-07-31 12:04:00\",\"Win\":true}"
+  ]
+}
+
+### 上报胜负未知的 UiMatch（ResultText 非 SelfWin/EnemyWin，winner 存 NULL，不计入胜率分母）
+POST {{host}}/api/records
+Content-Type: application/json
+
+{
+  "lines": [
+    "{\"Kind\":\"UiMatch\",\"Time\":\"2026-07-31 12:05:00\",\"ResultText\":\"Unknown\",\"Self\":{\"Name\":\"紫牙青\",\"ColorId\":109,\"PartId\":66},\"Enemy\":{\"Name\":\"三段锦\",\"ColorId\":-1,\"PartId\":19}}"
+  ]
+}
+
+### 上报含坏行（应返回 saved=1, failed=1，坏行被跳过）
+POST {{host}}/api/records
+Content-Type: application/json
+
+{
+  "lines": [
+    "{\"Kind\":\"UiMatch\",\"Time\":\"2026-07-31 12:06:00\",\"ResultText\":\"SelfWin\",\"Self\":{\"Name\":\"测试甲\"},\"Enemy\":{\"Name\":\"测试乙\"}}",
+    "这不是 JSON"
+  ]
+}
+
+### 边界：空 lines（应 400）
+POST {{host}}/api/records
+Content-Type: application/json
+
+{"lines": []}
+
+### 边界：请求体不是 JSON（应 400）
+POST {{host}}/api/records
+Content-Type: application/json
+
+hello
+
+### 查询胜率（上面灌的数据：紫牙青(109,66) 对 三段锦(-1,19)，wins=1, total=3；胜负未知那局不计入）
+GET {{host}}/api/winrate?selfColor=109&selfPart=66&enemyColor=-1&enemyPart=19
+
+### 查询胜率（上面灌的数据：紫牙青(109,66) 对 三段锦(-1,19)，wins=1, total=3；胜负未知那局不计入）
+GET {{host}}/api/winrate?selfColor=2&selfPart=0&enemyColor=10&enemyPart=0
+
+### 查询胜率（反方向，wins/total 互换）
+GET {{host}}/api/winrate?selfColor=-1&selfPart=19&enemyColor=10&enemyPart=66
+
+### 查询无记录的对手（winRate 应为 null）
+GET {{host}}/api/winrate?selfColor=109&selfPart=66&enemyColor=139&enemyPart=42
+
+### 边界：缺少参数（应 400）
+GET {{host}}/api/winrate?selfColor=109&selfPart=66
+
+### 统计（各 Kind 条数 + ui_match_results 总数）
+GET {{host}}/api/stats

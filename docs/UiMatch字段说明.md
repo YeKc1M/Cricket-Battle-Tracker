@@ -10,8 +10,8 @@
   "Time": "2026-07-30 21:07:03",
   "Match": 1,
   "ResultText": "SelfWin",
-  "Self":  { "Name": "...", "Initial": {...}, "Final": {...} },
-  "Enemy": { "Name": "...", "Initial": {...}, "Final": {...} }
+  "Self":  { "Name": "...", "ColorId": 139, "PartId": 42, "Initial": {...}, "Final": {...} },
+  "Enemy": { "Name": "...", "ColorId": -1, "PartId": 14, "Initial": {...}, "Final": {...} }
 }
 ```
 
@@ -28,9 +28,13 @@
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| `Name` | string | 蛐蛐名字（如"紫牙青"） |
+| `Name` | string | 蛐蛐显示名（带 `<color>` 品级颜色标签，如 `"<color=#885390FF>正白玉鼎</color>"`；玩家改名后是自定义名，**不能用来标识种类**） |
+| `ColorId` | int | 体色 id，`Config.CricketParts` 配置索引（体色 109~144，如正白=139）；促织王/呆物没有体色为 -1；读取失败为 -1 |
+| `PartId` | int | 部位/种类 id，`Config.CricketParts` 配置索引（0~108，如玉鼎=42、真三色=14）；读取失败为 -1 |
 | `Initial` | object | **本局开始时**的状态快照 |
 | `Final` | object | **本局结束时**的状态快照 |
+
+`ColorId` + `PartId` 是蛐蛐种类的稳定标识（改名不影响）：组合蛐蛐显示名 = 体色名 + 部位名（如"正白玉鼎" = 正白139 + 玉鼎42），促织王/呆物单独成名、只有 `PartId`（如"真三色" = 14）。id → 名称映射见游戏目录 `The Scroll of Taiwu_Data/StreamingAssets/ConfigRefNameMapping/CricketParts.ref.txt`（名字与 id 两行一对）。
 
 ## Initial / Final 状态快照
 
@@ -98,6 +102,8 @@
   "ResultText": "SelfWin",
   "Self": {
     "Name": "紫牙青",
+    "ColorId": 109,
+    "PartId": 66,
     "Initial": {
       "Grade": 3,
       "Hp": { "Current": 120, "Max": 120 },
@@ -123,7 +129,7 @@
       "IsFail": false, "IsDie": false
     }
   },
-  "Enemy": { "Name": "...", "Initial": { "...": "..." }, "Final": { "...": "..." } }
+  "Enemy": { "Name": "...", "ColorId": -1, "PartId": 0, "Initial": { "...": "..." }, "Final": { "...": "..." } }
 }
 ```
 

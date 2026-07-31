@@ -1,0 +1,113 @@
+# AGENTS.md
+
+## 项目概述
+
+`ququ-data` 是游戏《太吾绘卷》（The Scroll of Taiwu）的一个本地开发数据 Mod。它的功能是记录每场斗蛐蛐（促织对战）的双方信息、初始/结束状态和胜负结果，逐行追加写入游戏根目录下 `Mod/ququ-data/cricket_battles.jsonl`（一行一条 JSON）。
+
+Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架构：
+
+- **后端插件 `QuquDataBackend`**（`src/`，项目文件 `ququ-data.csproj`）
+  - 目标框架 `net8.0`，根命名空间 `QuquData`。
+  - 继承 `TaiwuRemakePlugin`，用 Harmony 在游戏后端程序集上打补丁。
+  - 补丁点（`src/CricketBattleRecorder.cs`）：
+    - `CricketBattleSimulator.SetBattlers` / `GetBattleResult`：事件脚本模拟战（促织大会、事件决斗等），产出 `Kind = "EventBattle"` 记录。注意 `GetBattleResult` 会把静态字段置空，所以必须在 **prefix** 里先取 `_cricketBattlerA/B` 引用，postfix 里再补全结果。
+    - `ItemDomain.SettlementCricketWager`：玩家与 NPC 的赌注斗蛐蛐整场结算，产出 `Kind = "WagerBattle"` 记录。
+  - 日志路径由 `AppContext.BaseDirectory` 向上拼 `Mod/ququ-data/` 得到。
+
+- **前端插件 `QuquDataFrontend`**（`frontend/`，项目文件 `frontend/ququ-data-frontend.csproj`）
+  - 前端是 Unity/Mono 环境，目标框架 `netstandard2.1`，根命名空间 `QuquData.Frontend`。
+  - 补丁点（`frontend/FrontendPlugin.cs`）：
+    - `CricketCombatContext.Simulate`（prefix/postfix）：每场三局两胜中的**每一局**前后各取一次双方完整状态快照。
+    - `CricketCombatBlackBoard.StartCombat`（postfix）：拿双方名字、种类 id（`GetCricketItem` 返回的 `ItemDisplayData.CricketColorId/CricketPartId`）和 Self/Enemy 归属（按 `RuntimeId` 核对左右归属），合并成一条 `Kind = "UiMatch"` 记录。
+  - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量。
+  - 日志路径从前端程序集目录向上最多 5 级查找 `Mod/ququ-data` 目录。
+
+`Config.lua` 是游戏 Mod 系统的配置文件，声明了前后端插件 dll 名、版本、描述等元数据。
+
+## 数据上报与 ququ-server
+
+除写本地 jsonl（仅作 debug 用途）外，每条记录在**产生的当下**还会直接 HTTP 上报到本机的 `ququ-server`（`server/`，Go + Gin + SQLite）：
+
+- 后端插件由 `src/BattleUploader.cs` 上报（EventBattle/WagerBattle），前端插件由 `frontend/Uploader.cs` 上报（UiMatch），均为 fire-and-forget：**服务器不可达即丢弃该条，不重试、不补传、无偏移量持久化**。
+- 服务器地址默认 `http://127.0.0.1:8080`，可用游戏根目录 `Mod/ququ-data/server_url.txt` 的第一行覆盖。
+- 服务器接口：`POST /api/records`（接收记录）、`GET /api/winrate?selfColor=<体色id>&selfPart=<部位id>&enemyColor=<体色id>&enemyPart=<部位id>`（按蛐蛐种类 id 对的历史胜率 = 胜场/总场数，两个方向的对局都计入）、`GET /api/stats`。详见 `server/README.md`。
+
+## 目录结构
+
+```
+ququ-data.csproj          后端插件项目（net8.0）
+src/
+  Plugin.cs               后端插件入口（TaiwuRemakePlugin，Harmony PatchAll）
+  CricketBattleRecorder.cs 后端补丁与 jsonl 写入逻辑
+  BattleUploader.cs       后端记录实时上报 ququ-server（fire-and-forget）
+frontend/
+  ququ-data-frontend.csproj 前端插件项目（netstandard2.1）
+  FrontendPlugin.cs       前端插件入口 + UiMatch 记录逻辑
+  Uploader.cs             前端 UiMatch 实时上报 ququ-server（手写 JSON 请求体）
+server/
+  main.go / store.go / handlers.go  ququ-server（Go + Gin + SQLite，详见 server/README.md）
+  go.mod
+Config.lua                游戏 Mod 配置（Title/Version/插件 dll 声明）
+deploy.sh                 编译并部署到 ../Mod/ququ-data/
+docs/
+  UiMatch字段说明.md       UiMatch 记录每个字段的详细说明（改字段时必须同步更新）
+  cricket_battles.jsonl   真实输出的示例数据
+```
+
+## 构建与部署
+
+两个项目**引用游戏本体的程序集**（`Private=false`，仅编译期引用、不复制到输出）：
+
+- 后端引用 `..\Backend\*.dll`（即仓库上一级目录的 `Backend/`，含 `TaiwuModdingLib`、`0Harmony`、`GameData` 等）。
+- 前端引用 `..\..\The Scroll of Taiwu_Data\Managed\*.dll`（游戏安装目录的 Unity Managed 程序集，含 `Assembly-CSharp`、`GameData.Combat.Cricket` 等）。
+
+因此**只有在游戏安装目录下的 `ququ-data/` 子目录里才能编译**（HintPath 全部是相对路径）。克隆到别处会缺引用而编译失败。
+
+```bash
+# 分别编译（在仓库根目录）
+dotnet build -c Release                                   # 后端 -> bin/Release/net8.0/QuquDataBackend.dll
+dotnet build -c Release frontend/ququ-data-frontend.csproj # 前端 -> frontend/bin/Release/netstandard2.1/QuquDataFrontend.dll
+
+# 一键编译并部署到 ../Mod/ququ-data/（部署前必须先关闭游戏，否则 dll 被占用）
+./deploy.sh
+
+# 编译并启动数据服务器（可选，Mod 没有它也能正常运行，只是记录不上报）
+cd server && go build -o ququ-server.exe . && ./ququ-server.exe
+# 国内网络拉依赖可用：GOPROXY=https://goproxy.cn,direct go build -o ququ-server.exe .
+```
+
+`deploy.sh` 会复制 `Config.lua` 和两个 dll 到 `../Mod/ququ-data/`，游戏下次启动即加载。
+
+## 测试
+
+项目**没有自动化测试**。验证方式是：
+
+1. `./deploy.sh` 部署后启动游戏，实际打几场斗蛐蛐。
+2. 检查 `../Mod/ququ-data/cricket_battles.jsonl` 是否按预期追加记录（`docs/cricket_battles.jsonl` 有真实示例可对照）。
+3. 游戏日志里搜 `[ququ-data]` 前缀的 `AdaptableLog` 输出（后端）确认初始化与记录成功。
+4. 若启动了 ququ-server：调 `GET /api/stats` 确认记录同步到库；`server/ququ-server.exe -import docs/cricket_battles.jsonl` 可导入存量数据。
+
+## 代码风格与约定
+
+- 注释、日志、文档均使用**中文**，请保持一致。
+- 两个项目都是 `Nullable = disable`、`LangVersion = latest`，不使用可空引用注解。
+- 补丁类用 `[HarmonyPatch(typeof(X), nameof(X.Method))]` 声明，命名形如 `XxxPatch`，内部 `Prefix`/`Postfix` 为 `private static`。
+- **所有补丁和 I/O 都必须用 try/catch 包裹**：记录失败绝不能让游戏崩溃或影响玩法（后端用 `AdaptableLog.Warning` 记日志，前端直接静默吞异常）。`finally` 里要清掉暂存的快照字段。
+- 前端环境受限（netstandard2.1、无 System.Text.Json），新增序列化代码时沿用现有的手写 `StringBuilder` 方式，不要引入新的依赖或 NuGet 包。
+- 版本号有三处需要同步：`Config.lua` 的 `Version`、`Plugin.cs` 和 `FrontendPlugin.cs` 的 `[PluginConfig]` 第三个参数。
+
+## 输出数据格式
+
+`cricket_battles.jsonl` 中目前有三种记录（`Kind` 字段区分）。蛐蛐种类的稳定标识是 **`ColorId`（体色）+ `PartId`（部位）**，均为游戏 `Config.CricketParts` 配置索引（体色 109~144，部位/促织王 0~108；促织王/呆物 `ColorId` 为 -1，读取失败为 -1）；蛐蛐可以改名，所以 `Name` 只是显示名，不能用来标识种类。
+
+- `UiMatch`：带战斗界面的对战，**每一局**一条，含双方蛐蛐名字、ColorId/PartId、Initial/Final 完整快照（品级、耐力/斗性/耐久、气势/角力/牙钳等攻防属性、技能、伤势、战败/战死标记）。字段详见 `docs/UiMatch字段说明.md`——**修改记录字段时必须同步更新该文档**。
+- `EventBattle`：事件脚本模拟战（无界面），含双方初始快照（名字、ColorId/PartId、属性等）、结束时的 Hp/Sp/耐久和 `Result`（0=左胜，1=右胜，其他=不战）。
+- `WagerBattle`：赌注斗蛐蛐整场结算，含胜负、对手 NPC 姓名/Id、太吾方每只蛐蛐的名字、ColorId/PartId 和赛后耐久。
+
+## 注意事项（安全与稳定性）
+
+- 不要删除或截断 `cricket_battles.jsonl`——它是用户积累的战斗数据，代码只做追加写。
+- `server/ququ.db`、`server/ququ-server.exe`、`server/server.log` 是服务器运行时产物，不要提交；已被 `.gitignore` 忽略。
+- Harmony 补丁直接作用于游戏运行中的程序集，签名错误（改名/换参数）会在运行时静默失配或抛异常；修改补丁点后用游戏实测验证。
+- 前端引用 `Assembly-CSharp.dll` 等游戏私有程序集，不要把它们复制进仓库或输出目录。
+- `bin/`、`obj/` 已被 `.gitignore` 忽略。

@@ -14,6 +14,8 @@ namespace QuquData
     {
         public string Name;
         public int ItemId;
+        public int ColorId = -1;
+        public int PartId = -1;
         public int Level;
         public bool IsTrash;
         public int MaxHp;
@@ -49,7 +51,7 @@ namespace QuquData
         public static CricketSnapshot FromBattler(CricketBattler battler)
         {
             CricketData data = battler.CricketData;
-            return new CricketSnapshot
+            var s = new CricketSnapshot
             {
                 Name = null,
                 ItemId = battler.Key.Id,
@@ -76,6 +78,28 @@ namespace QuquData
                 IsSmart = data?.IsSmart ?? false,
                 IsFail = battler.IsFail,
             };
+            ResolveSpeciesIds(battler.Key, out s.ColorId, out s.PartId);
+            return s;
+        }
+
+        /// <summary>读蛐蛐种类 id（体色 ColorId + 部位 PartId，Config.CricketParts 索引）。读取失败记 -1，不影响记录。</summary>
+        internal static void ResolveSpeciesIds(ItemKey key, out int colorId, out int partId)
+        {
+            colorId = -1;
+            partId = -1;
+            try
+            {
+                Cricket cricket = DomainManager.Item.GetElement_Crickets(key.Id);
+                if (cricket != null)
+                {
+                    colorId = cricket.GetColorId();
+                    partId = cricket.GetPartId();
+                }
+            }
+            catch (Exception)
+            {
+                // 临时生成的蛐蛐可能不在存档集合里，记 -1 即可
+            }
         }
     }
 
@@ -88,6 +112,7 @@ namespace QuquData
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
             WriteIndented = false,
+            IncludeFields = true, // CricketSnapshot 用的是公共字段，不加不会序列化
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
 
@@ -176,10 +201,13 @@ namespace QuquData
                 var crickets = new object[count];
                 for (int i = 0; i < count; i++)
                 {
+                    CricketSnapshot.ResolveSpeciesIds(taiwuCricketKeys[i], out int colorId, out int partId);
                     crickets[i] = new
                     {
                         Name = CricketBackendExtensions.CalcCricketName(taiwuCricketKeys[i]),
                         ItemId = taiwuCricketKeys[i].Id,
+                        ColorId = colorId,
+                        PartId = partId,
                         DurabilityAfter = durabilityList != null && i < durabilityList.Length
                             ? (int)durabilityList[i]
                             : -1,
@@ -220,10 +248,13 @@ namespace QuquData
 
         private static void Write(object record)
         {
+            string json = JsonSerializer.Serialize(record, JsonOptions);
             string dir = Path.GetDirectoryName(LogFilePath);
             if (!Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
-            File.AppendAllText(LogFilePath, JsonSerializer.Serialize(record, JsonOptions) + "\n");
+            File.AppendAllText(LogFilePath, json + "\n");
+            // 本地 jsonl 仅作 debug，同时实时上报服务器（失败丢弃不重试）
+            BattleUploader.Upload(json);
         }
     }
 

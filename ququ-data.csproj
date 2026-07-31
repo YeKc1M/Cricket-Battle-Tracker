@@ -27,6 +27,10 @@
       <HintPath>..\Backend\GameData.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="GameData.ArchiveData">
+      <HintPath>..\Backend\GameData.ArchiveData.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="GameData.Common">
       <HintPath>..\Backend\GameData.Common.dll</HintPath>
       <Private>false</Private>

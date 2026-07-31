@@ -3,12 +3,13 @@ using System.IO;
 using System.Text;
 using Game.Views.Cricket.Combat;
 using GameData.Combat.Cricket;
+using GameData.Domains.Item.Display;
 using HarmonyLib;
 using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.2.0")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.4.0")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -141,6 +142,28 @@ namespace QuquData.Frontend
                 if (_leftWin.HasValue)
                     selfWin = selfIsLeft == _leftWin.Value;
 
+                // 种类 id（体色 ColorId + 部位 PartId，改名不影响）；读取失败记 -1，不影响记录
+                int selfColorId = -1, selfPartId = -1, enemyColorId = -1, enemyPartId = -1;
+                try
+                {
+                    bool selfIsAlly = blackBoard.IsAlly(selfId);
+                    ItemDisplayData selfItem = blackBoard.GetCricketItem(selfIsAlly);
+                    ItemDisplayData enemyItem = blackBoard.GetCricketItem(!selfIsAlly);
+                    if (selfItem != null)
+                    {
+                        selfColorId = selfItem.CricketColorId;
+                        selfPartId = selfItem.CricketPartId;
+                    }
+                    if (enemyItem != null)
+                    {
+                        enemyColorId = enemyItem.CricketColorId;
+                        enemyPartId = enemyItem.CricketPartId;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+
                 var sb = new StringBuilder(1024);
                 sb.Append("{\"Kind\":\"UiMatch\"");
                 AppendJsonField(sb, "Time", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
@@ -148,6 +171,8 @@ namespace QuquData.Frontend
                 AppendJsonField(sb, "ResultText", selfWin.HasValue ? (selfWin.Value ? "SelfWin" : "EnemyWin") : "Unknown");
                 sb.Append(",\"Self\":{\"Name\":");
                 AppendJsonString(sb, self.Name);
+                sb.Append(",\"ColorId\":").Append(selfColorId);
+                sb.Append(",\"PartId\":").Append(selfPartId);
                 sb.Append(",\"Initial\":");
                 AppendSnapshot(sb, selfInit);
                 sb.Append(",\"Final\":");
@@ -155,13 +180,18 @@ namespace QuquData.Frontend
                 sb.Append('}');
                 sb.Append(",\"Enemy\":{\"Name\":");
                 AppendJsonString(sb, enemy.Name);
+                sb.Append(",\"ColorId\":").Append(enemyColorId);
+                sb.Append(",\"PartId\":").Append(enemyPartId);
                 sb.Append(",\"Initial\":");
                 AppendSnapshot(sb, enemyInit);
                 sb.Append(",\"Final\":");
                 AppendSnapshot(sb, enemyFinal);
                 sb.Append('}');
                 sb.Append('}');
-                AppendLine(sb.ToString());
+                string line = sb.ToString();
+                AppendLine(line);
+                // 本地 jsonl 仅作 debug，同时实时上报服务器（失败丢弃不重试）
+                Uploader.Upload(line);
             }
             catch (Exception)
             {
@@ -176,9 +206,9 @@ namespace QuquData.Frontend
         private static void AppendSnapshot(StringBuilder sb, CricketStateSnapshot s)
         {
             sb.Append("{\"Grade\":").Append(s.Grade);
-            sb.Append(",\"Hp\":").Append(s.Hp).Append('/').Append(s.CoreHp);
-            sb.Append(",\"Sp\":").Append(s.Sp).Append('/').Append(s.CoreSp);
-            sb.Append(",\"Durability\":").Append(s.Durability).Append('/').Append(s.MaxDurability);
+            sb.Append(",\"Hp\":\"").Append(s.Hp).Append('/').Append(s.CoreHp).Append('"');
+            sb.Append(",\"Sp\":\"").Append(s.Sp).Append('/').Append(s.CoreSp).Append('"');
+            sb.Append(",\"Durability\":\"").Append(s.Durability).Append('/').Append(s.MaxDurability).Append('"');
             sb.Append(",\"Vigor\":").Append(s.Vigor);
             sb.Append(",\"Strength\":").Append(s.Strength);
             sb.Append(",\"Bite\":").Append(s.Bite);
