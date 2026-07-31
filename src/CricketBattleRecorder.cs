@@ -220,10 +220,13 @@ namespace QuquData
 
         private static void Write(object record)
         {
+            string json = JsonSerializer.Serialize(record, JsonOptions);
             string dir = Path.GetDirectoryName(LogFilePath);
             if (!Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
-            File.AppendAllText(LogFilePath, JsonSerializer.Serialize(record, JsonOptions) + "\n");
+            File.AppendAllText(LogFilePath, json + "\n");
+            // 本地 jsonl 仅作 debug，同时实时上报服务器（失败丢弃不重试）
+            BattleUploader.Upload(json);
         }
     }
 

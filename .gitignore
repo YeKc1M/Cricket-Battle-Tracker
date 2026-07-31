@@ -1,2 +1,5 @@
 bin/
 obj/
+server/ququ-server.exe
+server/ququ.db
+server/server.log

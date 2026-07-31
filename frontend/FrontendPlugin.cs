@@ -8,7 +8,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.2.0")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.3.0")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -161,7 +161,10 @@ namespace QuquData.Frontend
                 AppendSnapshot(sb, enemyFinal);
                 sb.Append('}');
                 sb.Append('}');
-                AppendLine(sb.ToString());
+                string line = sb.ToString();
+                AppendLine(line);
+                // 本地 jsonl 仅作 debug，同时实时上报服务器（失败丢弃不重试）
+                Uploader.Upload(line);
             }
             catch (Exception)
             {

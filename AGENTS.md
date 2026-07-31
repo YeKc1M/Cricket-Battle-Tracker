@@ -24,6 +24,14 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
 
 `Config.lua` 是游戏 Mod 系统的配置文件，声明了前后端插件 dll 名、版本、描述等元数据。
 
+## 数据上报与 ququ-server
+
+除写本地 jsonl（仅作 debug 用途）外，每条记录在**产生的当下**还会直接 HTTP 上报到本机的 `ququ-server`（`server/`，Go + Gin + SQLite）：
+
+- 后端插件由 `src/BattleUploader.cs` 上报（EventBattle/WagerBattle），前端插件由 `frontend/Uploader.cs` 上报（UiMatch），均为 fire-and-forget：**服务器不可达即丢弃该条，不重试、不补传、无偏移量持久化**。
+- 服务器地址默认 `http://127.0.0.1:8080`，可用游戏根目录 `Mod/ququ-data/server_url.txt` 的第一行覆盖。
+- 服务器接口：`POST /api/records`（接收记录）、`GET /api/winrate?self=<种类>&enemy=<种类>`（按蛐蛐种类名的历史胜率 = 胜场/总场数，两个方向的对局都计入）、`GET /api/stats`。详见 `server/README.md`。
+
 ## 目录结构
 
 ```
@@ -31,9 +39,14 @@ ququ-data.csproj          后端插件项目（net8.0）
 src/
   Plugin.cs               后端插件入口（TaiwuRemakePlugin，Harmony PatchAll）
   CricketBattleRecorder.cs 后端补丁与 jsonl 写入逻辑
+  BattleUploader.cs       后端记录实时上报 ququ-server（fire-and-forget）
 frontend/
   ququ-data-frontend.csproj 前端插件项目（netstandard2.1）
   FrontendPlugin.cs       前端插件入口 + UiMatch 记录逻辑
+  Uploader.cs             前端 UiMatch 实时上报 ququ-server（手写 JSON 请求体）
+server/
+  main.go / store.go / handlers.go  ququ-server（Go + Gin + SQLite，详见 server/README.md）
+  go.mod
 Config.lua                游戏 Mod 配置（Title/Version/插件 dll 声明）
 deploy.sh                 编译并部署到 ../Mod/ququ-data/
 docs/
@@ -57,6 +70,10 @@ dotnet build -c Release frontend/ququ-data-frontend.csproj # 前端 -> frontend/
 
 # 一键编译并部署到 ../Mod/ququ-data/（部署前必须先关闭游戏，否则 dll 被占用）
 ./deploy.sh
+
+# 编译并启动数据服务器（可选，Mod 没有它也能正常运行，只是记录不上报）
+cd server && go build -o ququ-server.exe . && ./ququ-server.exe
+# 国内网络拉依赖可用：GOPROXY=https://goproxy.cn,direct go build -o ququ-server.exe .
 ```
 
 `deploy.sh` 会复制 `Config.lua` 和两个 dll 到 `../Mod/ququ-data/`，游戏下次启动即加载。
@@ -68,6 +85,7 @@ dotnet build -c Release frontend/ququ-data-frontend.csproj # 前端 -> frontend/
 1. `./deploy.sh` 部署后启动游戏，实际打几场斗蛐蛐。
 2. 检查 `../Mod/ququ-data/cricket_battles.jsonl` 是否按预期追加记录（`docs/cricket_battles.jsonl` 有真实示例可对照）。
 3. 游戏日志里搜 `[ququ-data]` 前缀的 `AdaptableLog` 输出（后端）确认初始化与记录成功。
+4. 若启动了 ququ-server：调 `GET /api/stats` 确认记录同步到库；`server/ququ-server.exe -import docs/cricket_battles.jsonl` 可导入存量数据。
 
 ## 代码风格与约定
 
@@ -89,6 +107,7 @@ dotnet build -c Release frontend/ququ-data-frontend.csproj # 前端 -> frontend/
 ## 注意事项（安全与稳定性）
 
 - 不要删除或截断 `cricket_battles.jsonl`——它是用户积累的战斗数据，代码只做追加写。
+- `server/ququ.db`、`server/ququ-server.exe`、`server/server.log` 是服务器运行时产物，不要提交；已被 `.gitignore` 忽略。
 - Harmony 补丁直接作用于游戏运行中的程序集，签名错误（改名/换参数）会在运行时静默失配或抛异常；修改补丁点后用游戏实测验证。
 - 前端引用 `Assembly-CSharp.dll` 等游戏私有程序集，不要把它们复制进仓库或输出目录。
 - `bin/`、`obj/` 已被 `.gitignore` 忽略。
