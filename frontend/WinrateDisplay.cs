@@ -1,0 +1,315 @@
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Reflection;
+using Game.Components.ListStyleGeneralScroll.Item;
+using Game.Views.Cricket;
+using Game.Views.Cricket.Combat;
+using GameData.Domains.Item.Display;
+using HarmonyLib;
+using TMPro;
+using UnityEngine;
+
+namespace QuquData.Frontend
+{
+    /// <summary>
+    /// 按种类 id 对向 ququ-server 查询历史胜率（GET /api/winrate），带缓存。
+    /// 查询异步进行，失败静默（服务器不可达时保持"查询中"，10 秒后重试）。
+    /// </summary>
+    internal static class WinrateQuerier
+    {
+        /// <summary>单条缓存：Completed 后 HasData/Rate 有效；失败后隔一段时间重试。</summary>
+        private sealed class Entry
+        {
+            public bool Completed;
+            public bool HasData;
+            public float Rate;
+            public bool InFlight;
+            public DateTime NextRetryUtc;
+        }
+
+        private static readonly object _gate = new object();
+        private static readonly Dictionary<(int sc, int sp, int ec, int ep), Entry> _entries =
+            new Dictionary<(int sc, int sp, int ec, int ep), Entry>();
+
+        private static readonly HttpClient Client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(3),
+        };
+
+        /// <summary>查询胜率。返回 0=查询中，1=有数据（rate 有效，0~1），2=无历史数据。</summary>
+        public static int Query(int selfColor, int selfPart, int enemyColor, int enemyPart, out float rate)
+        {
+            rate = 0f;
+            var key = (selfColor, selfPart, enemyColor, enemyPart);
+            lock (_gate)
+            {
+                if (!_entries.TryGetValue(key, out Entry entry))
+                {
+                    entry = new Entry();
+                    _entries[key] = entry;
+                }
+                if (entry.Completed)
+                {
+                    if (entry.HasData)
+                    {
+                        rate = entry.Rate;
+                        return 1;
+                    }
+                    return 2;
+                }
+                if (!entry.InFlight && DateTime.UtcNow >= entry.NextRetryUtc)
+                {
+                    entry.InFlight = true;
+                    _ = FetchAsync(key, entry);
+                }
+                return 0;
+            }
+        }
+
+        private static async System.Threading.Tasks.Task FetchAsync(
+            (int sc, int sp, int ec, int ep) key, Entry entry)
+        {
+            bool ok = false, hasData = false;
+            float rate = 0f;
+            try
+            {
+                string url = $"{Uploader.ServerUrl}/api/winrate" +
+                    $"?selfColor={key.sc}&selfPart={key.sp}&enemyColor={key.ec}&enemyPart={key.ep}";
+                string body = await Client.GetStringAsync(url).ConfigureAwait(false);
+                ok = TryParseWinRate(body, out hasData, out rate);
+            }
+            catch (Exception)
+            {
+                // 服务器不可达等：不缓存，稍后重试
+            }
+            lock (_gate)
+            {
+                entry.InFlight = false;
+                if (ok)
+                {
+                    entry.Completed = true;
+                    entry.HasData = hasData;
+                    entry.Rate = rate;
+                }
+                else
+                {
+                    entry.NextRetryUtc = DateTime.UtcNow.AddSeconds(10);
+                }
+            }
+        }
+
+        /// <summary>解析扁平 JSON 响应里的 "winRate":0.5 或 "winRate":null。</summary>
+        private static bool TryParseWinRate(string json, out bool hasData, out float rate)
+        {
+            hasData = false;
+            rate = 0f;
+            const string key = "\"winRate\":";
+            int i = json?.IndexOf(key, StringComparison.Ordinal) ?? -1;
+            if (i < 0)
+                return false;
+            i += key.Length;
+            while (i < json.Length && json[i] == ' ')
+                i++;
+            if (i + 4 <= json.Length && json.Substring(i, 4) == "null")
+                return true; // total=0，无历史数据
+            int j = i;
+            while (j < json.Length && (char.IsDigit(json[j]) || json[j] == '.' || json[j] == '-'
+                || json[j] == '+' || json[j] == 'e' || json[j] == 'E'))
+                j++;
+            if (j == i)
+                return false;
+            if (!float.TryParse(json.Substring(i, j - i), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out rate))
+                return false;
+            hasData = true;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 当前促织选择面板的上下文：正在给第几个罐子选蛐蛐（0=先锋 1=大将 2=主帅，-1=面板未开）。
+    /// 敌方第 N 只蛐蛐从 CricketCombatKit.Board.EnemyCrickets（按出战顺序）取。
+    /// </summary>
+    internal static class WinrateContext
+    {
+        public static int CurrentJarIndex = -1;
+
+        public static bool TryGetEnemySpecies(out int colorId, out int partId)
+        {
+            colorId = 0;
+            partId = 0;
+            try
+            {
+                if (CurrentJarIndex < 0)
+                    return false;
+                IReadOnlyList<ItemDisplayData> enemies = CricketCombatKit.Board?.EnemyCrickets;
+                if (enemies == null || CurrentJarIndex >= enemies.Count)
+                    return false;
+                ItemDisplayData enemy = enemies[CurrentJarIndex];
+                if (enemy == null)
+                    return false;
+                colorId = enemy.CricketColorId;
+                partId = enemy.CricketPartId;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 挂在促织选择窗口每个格子上的胜率显示组件：
+    /// 在蛐蛐名字后追加对当前敌方蛐蛐的历史胜率（如 " 62%" / " 无数据"）。
+    /// 格子被滚动复用时由 Bind 重新绑定，不会串数据。
+    /// </summary>
+    internal sealed class WinrateBadge : MonoBehaviour
+    {
+        private const int CricketItemType = 11; // 游戏代码里蛐蛐的物品类型
+
+        // RowItemMain.textName 是私有字段，反射读一次缓存 FieldInfo
+        private static readonly FieldInfo TextNameField = typeof(RowItemMain).GetField(
+            "textName", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        private RowItemMain _row;
+        private int _selfColor, _selfPart;
+        private string _baseName;
+        private string _appliedSuffix = "\0"; // 初始化为不可能的字符，保证首次必刷新
+        private bool _valid;
+
+        public void Bind(RowItemMain row, ItemDisplayData data)
+        {
+            try
+            {
+                _valid = false;
+                if (row == null || data == null || data.RealKey.ItemType != CricketItemType
+                    || TextNameField == null)
+                    return;
+                string baseName = (TextNameField.GetValue(row) as TextMeshProUGUI)?.text;
+                if (baseName == null)
+                    return;
+                _row = row;
+                _selfColor = data.CricketColorId;
+                _selfPart = data.CricketPartId;
+                _baseName = baseName;
+                _appliedSuffix = "\0"; // 强制下一帧重算并写入
+                _valid = true;
+            }
+            catch (Exception)
+            {
+                _valid = false;
+            }
+        }
+
+        private void Update()
+        {
+            if (!_valid || _row == null)
+                return;
+            string suffix = ComputeSuffix();
+            if (suffix == _appliedSuffix)
+                return;
+            _appliedSuffix = suffix;
+            try
+            {
+                _row.SetName(_baseName + suffix);
+            }
+            catch (Exception)
+            {
+                _valid = false;
+            }
+        }
+
+        private string ComputeSuffix()
+        {
+            if (!WinrateContext.TryGetEnemySpecies(out int ec, out int ep))
+                return "";
+            int state = WinrateQuerier.Query(_selfColor, _selfPart, ec, ep, out float rate);
+            if (state == 0)
+                return ""; // 查询中不加后缀
+            if (state == 2)
+                return " <color=#AAAAAA>无数据</color>";
+            int pct = (int)(rate * 100f + 0.5f);
+            string color = rate >= 0.5f ? "#6FD86F" : "#FF6F6F";
+            return $" <color={color}>{pct}%</color>";
+        }
+    }
+
+    /// <summary>点促织罐（打开/切换促织选择面板）：记录正在选第几个罐子。</summary>
+    [HarmonyPatch(typeof(ViewCricketCombat), "OnClickJar")]
+    internal static class OnClickJarPatch
+    {
+        private static void Postfix(int jarIndex)
+        {
+            try
+            {
+                WinrateContext.CurrentJarIndex = jarIndex;
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    /// <summary>关闭促织选择面板：清除罐子上下文，胜率不再显示。</summary>
+    [HarmonyPatch(typeof(ViewCricketCombat), "HideSelectItemPanel")]
+    internal static class HideSelectItemPanelPatch
+    {
+        private static void Postfix()
+        {
+            try
+            {
+                WinrateContext.CurrentJarIndex = -1;
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    /// <summary>卡片模式（简略）格子渲染后：绑定胜率显示。</summary>
+    [HarmonyPatch(typeof(CricketCombatSelectableCardItem), nameof(CricketCombatSelectableCardItem.Set))]
+    internal static class SelectableCardItemSetPatch
+    {
+        private static void Postfix(CricketCombatSelectableCardItem __instance, RowItemMain rowItemMain)
+        {
+            try
+            {
+                if (!(rowItemMain?.Data is ItemDisplayData data))
+                    return;
+                WinrateBadge badge = __instance.GetComponent<WinrateBadge>();
+                if (badge == null)
+                    badge = __instance.gameObject.AddComponent<WinrateBadge>();
+                badge.Bind(rowItemMain, data);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    /// <summary>列表模式（详细）格子渲染后：绑定胜率显示。</summary>
+    [HarmonyPatch(typeof(CricketCombatSelectItemCell), nameof(CricketCombatSelectItemCell.SetData))]
+    internal static class SelectItemCellSetDataPatch
+    {
+        private static void Postfix(CricketCombatSelectItemCell __instance, object data)
+        {
+            try
+            {
+                if (!(data is ItemDisplayData item))
+                    return;
+                RowItemMain row = __instance.GetComponentInChildren<RowItemMain>();
+                if (row == null)
+                    return;
+                WinrateBadge badge = __instance.GetComponent<WinrateBadge>();
+                if (badge == null)
+                    badge = __instance.gameObject.AddComponent<WinrateBadge>();
+                badge.Bind(row, item);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+}

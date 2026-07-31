@@ -19,7 +19,10 @@ namespace QuquData.Frontend
             Timeout = TimeSpan.FromSeconds(3),
         };
 
-        private static readonly string ServerUrl = ResolveServerUrl();
+        private static readonly string _serverUrl = ResolveServerUrl();
+
+        /// <summary>服务器地址（胜率查询等其他功能复用）。</summary>
+        internal static string ServerUrl => _serverUrl;
 
         /// <summary>异步上报一条 jsonl 记录；任何失败静默丢弃。</summary>
         public static void Upload(string jsonLine)
