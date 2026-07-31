@@ -179,9 +179,9 @@ namespace QuquData.Frontend
         private static void AppendSnapshot(StringBuilder sb, CricketStateSnapshot s)
         {
             sb.Append("{\"Grade\":").Append(s.Grade);
-            sb.Append(",\"Hp\":").Append(s.Hp).Append('/').Append(s.CoreHp);
-            sb.Append(",\"Sp\":").Append(s.Sp).Append('/').Append(s.CoreSp);
-            sb.Append(",\"Durability\":").Append(s.Durability).Append('/').Append(s.MaxDurability);
+            sb.Append(",\"Hp\":\"").Append(s.Hp).Append('/').Append(s.CoreHp).Append('"');
+            sb.Append(",\"Sp\":\"").Append(s.Sp).Append('/').Append(s.CoreSp).Append('"');
+            sb.Append(",\"Durability\":\"").Append(s.Durability).Append('/').Append(s.MaxDurability).Append('"');
             sb.Append(",\"Vigor\":").Append(s.Vigor);
             sb.Append(",\"Strength\":").Append(s.Strength);
             sb.Append(",\"Bite\":").Append(s.Bite);

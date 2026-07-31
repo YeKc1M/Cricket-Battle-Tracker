@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -16,7 +17,7 @@ type postRecordsRequest struct {
 	Lines []string `json:"lines"`
 }
 
-// PostRecords 接收 Mod 上报的记录；格式坏的行跳过，其余照常入库。
+// PostRecords 接收 Mod 上报的记录；格式坏的行记日志后跳过，其余照常入库。
 func (h *Handlers) PostRecords(c *gin.Context) {
 	var req postRecordsRequest
 	if err := c.ShouldBindJSON(&req); err != nil || len(req.Lines) == 0 {
@@ -24,9 +25,10 @@ func (h *Handlers) PostRecords(c *gin.Context) {
 		return
 	}
 	saved, failed := 0, 0
-	for _, line := range req.Lines {
+	for i, line := range req.Lines {
 		if err := h.Store.AddRecord(line); err != nil {
 			failed++
+			slog.Warn("丢弃格式坏的记录", "index", i, "err", err, "content", snippet(line))
 		} else {
 			saved++
 		}

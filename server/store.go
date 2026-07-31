@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -119,7 +120,7 @@ func (s *Store) AddRecord(line string) error {
 	return err
 }
 
-// ImportJsonl 逐行导入存量 jsonl 文件，返回成功导入的条数；格式坏的行跳过。
+// ImportJsonl 逐行导入存量 jsonl 文件，返回成功导入的条数；格式坏的行记日志后跳过。
 func (s *Store) ImportJsonl(path string) (int, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -128,18 +129,31 @@ func (s *Store) ImportJsonl(path string) (int, error) {
 	defer f.Close()
 
 	count := 0
+	lineNo := 0
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	for scanner.Scan() {
+		lineNo++
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
 		}
-		if err := s.AddRecord(line); err == nil {
-			count++
+		if err := s.AddRecord(line); err != nil {
+			slog.Warn("导入行失败，已跳过", "line", lineNo, "err", err, "content", snippet(line))
+			continue
 		}
+		count++
 	}
 	return count, scanner.Err()
+}
+
+// snippet 截断过长的 jsonl 行，用于日志输出。
+func snippet(line string) string {
+	const max = 120
+	if len(line) > max {
+		return line[:max] + "..."
+	}
+	return line
 }
 
 // Winrate 计算 self 种类对 enemy 种类的历史胜率（两个方向的对局都计入）。
