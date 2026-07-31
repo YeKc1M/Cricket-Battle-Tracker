@@ -27,6 +27,10 @@
       <HintPath>..\..\The Scroll of Taiwu_Data\Managed\GameData.Combat.Cricket.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="GameData.Shared">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\GameData.Shared.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
 </Project>

@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
@@ -36,15 +37,19 @@ func (h *Handlers) PostRecords(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"saved": saved, "failed": failed})
 }
 
-// GetWinrate 按蛐蛐种类名查询历史胜率：GET /api/winrate?self=紫牙青&enemy=三段锦
+// GetWinrate 按蛐蛐种类 id 对查询历史胜率：
+// GET /api/winrate?selfColor=<体色id>&selfPart=<部位id>&enemyColor=<体色id>&enemyPart=<部位id>
+// id 是 Config.CricketParts 配置索引；促织王的体色 id 为 -1。
 func (h *Handlers) GetWinrate(c *gin.Context) {
-	self := c.Query("self")
-	enemy := c.Query("enemy")
-	if self == "" || enemy == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 self 或 enemy 参数"})
+	selfColorId, err1 := strconv.Atoi(c.Query("selfColor"))
+	selfPartId, err2 := strconv.Atoi(c.Query("selfPart"))
+	enemyColorId, err3 := strconv.Atoi(c.Query("enemyColor"))
+	enemyPartId, err4 := strconv.Atoi(c.Query("enemyPart"))
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少或非数字的 selfColor/selfPart/enemyColor/enemyPart 参数"})
 		return
 	}
-	wins, total, err := h.Store.Winrate(self, enemy)
+	wins, total, err := h.Store.WinrateByIds(selfColorId, selfPartId, enemyColorId, enemyPartId)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -55,11 +60,13 @@ func (h *Handlers) GetWinrate(c *gin.Context) {
 		winrate = &v
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"self":    self,
-		"enemy":   enemy,
-		"wins":    wins,
-		"total":   total,
-		"winRate": winrate, // total 为 0 时是 null
+		"selfColor":  selfColorId,
+		"selfPart":   selfPartId,
+		"enemyColor": enemyColorId,
+		"enemyPart":  enemyPartId,
+		"wins":       wins,
+		"total":      total,
+		"winRate":    winrate, // total 为 0 时是 null
 	})
 }
 

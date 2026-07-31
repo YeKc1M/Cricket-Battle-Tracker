@@ -1,6 +1,6 @@
 # ququ-server
 
-斗蛐蛐数据本地服务器：接收 ququ-data Mod 实时上报的战斗记录，存 SQLite，并按蛐蛐种类（名字）提供历史胜率查询。
+斗蛐蛐数据本地服务器：接收 ququ-data Mod 实时上报的战斗记录，存 SQLite，并按蛐蛐种类 id（ColorId/PartId）提供历史胜率查询。
 
 ## 构建与启动
 
@@ -24,18 +24,18 @@ Mod 上报记录（三种 Kind 都收）。Body：
 { "lines": ["{\"Kind\":\"UiMatch\",...}", "..."] }
 ```
 
-每条原样写入 `raw_records`；`Kind == "UiMatch"` 的额外解析双方种类名和获胜方写入 `ui_match_results`。返回 `{"saved": n, "failed": m}`（格式坏的行计入 failed，其余照常入库）。
+每条原样写入 `raw_records`；`Kind == "UiMatch"` 的额外解析双方种类名/种类 id 和获胜方写入 `ui_match_results`。返回 `{"saved": n, "failed": m}`（格式坏的行计入 failed，其余照常入库）。
 
-### `GET /api/winrate?self=<种类名>&enemy=<种类名>`
+### `GET /api/winrate?selfColor=<体色id>&selfPart=<部位id>&enemyColor=<体色id>&enemyPart=<部位id>`
 
-按种类名查询历史胜率，两个方向的对局都计入：
+按种类 id 对查询历史胜率，两个方向的对局都计入。id 是游戏 `Config.CricketParts` 配置索引（体色 109~144，部位/促织王 0~108）；促织王/呆物没有体色，`ColorId` 传 -1：
 
-- `wins`：双方为 {self, enemy} 且 `winner_name = self` 的条数
+- `wins`：双方为 {self, enemy} 且获胜方 id 对 = self 的条数
 - `total`：双方为 {self, enemy} 且胜负已知（`winner_name` 非 NULL）的条数
 - `winRate = wins / total`；无记录时为 `null`
 
 ```json
-{ "self": "紫牙青", "enemy": "三段锦", "wins": 2, "total": 4, "winRate": 0.5 }
+{ "selfColor": 139, "selfPart": 42, "enemyColor": -1, "enemyPart": 14, "wins": 2, "total": 4, "winRate": 0.5 }
 ```
 
 ### `GET /api/stats`
@@ -45,7 +45,7 @@ Mod 上报记录（三种 Kind 都收）。Body：
 ## 数据表
 
 - `raw_records(id, kind, time, raw_json, created_at)`：原样存档所有上报记录。
-- `ui_match_results(id, time, self_name, enemy_name, winner_name)`：只存 UiMatch 的对局结果（双方种类名 + 获胜方种类名），不是完整快照。`winner_name` 为 NULL 表示胜负未知。索引：`idx_uimr_pair(self_name, enemy_name)`、`idx_uimr_winner(winner_name)`。
+- `ui_match_results(id, time, self_name, self_color_id, self_part_id, enemy_name, enemy_color_id, enemy_part_id, winner_name, winner_color_id, winner_part_id)`：只存 UiMatch 的对局结果（双方种类名 + 种类 id 对 + 获胜方），不是完整快照。种类 id 是 `Config.CricketParts` 配置索引（体色 + 部位），促织王 `color_id = -1`，记录缺 id 字段时存 -1。`winner_*` 为 NULL 表示胜负未知。索引：`idx_uimr_pair(self_color_id, self_part_id, enemy_color_id, enemy_part_id)`。
 
 ## Mod 端配置
 

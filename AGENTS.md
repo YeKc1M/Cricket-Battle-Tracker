@@ -18,7 +18,7 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
   - 前端是 Unity/Mono 环境，目标框架 `netstandard2.1`，根命名空间 `QuquData.Frontend`。
   - 补丁点（`frontend/FrontendPlugin.cs`）：
     - `CricketCombatContext.Simulate`（prefix/postfix）：每场三局两胜中的**每一局**前后各取一次双方完整状态快照。
-    - `CricketCombatBlackBoard.StartCombat`（postfix）：拿双方名字和 Self/Enemy 归属（按 `RuntimeId` 核对左右归属），合并成一条 `Kind = "UiMatch"` 记录。
+    - `CricketCombatBlackBoard.StartCombat`（postfix）：拿双方名字、种类 id（`GetCricketItem` 返回的 `ItemDisplayData.CricketColorId/CricketPartId`）和 Self/Enemy 归属（按 `RuntimeId` 核对左右归属），合并成一条 `Kind = "UiMatch"` 记录。
   - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量。
   - 日志路径从前端程序集目录向上最多 5 级查找 `Mod/ququ-data` 目录。
 
@@ -30,7 +30,7 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
 
 - 后端插件由 `src/BattleUploader.cs` 上报（EventBattle/WagerBattle），前端插件由 `frontend/Uploader.cs` 上报（UiMatch），均为 fire-and-forget：**服务器不可达即丢弃该条，不重试、不补传、无偏移量持久化**。
 - 服务器地址默认 `http://127.0.0.1:8080`，可用游戏根目录 `Mod/ququ-data/server_url.txt` 的第一行覆盖。
-- 服务器接口：`POST /api/records`（接收记录）、`GET /api/winrate?self=<种类>&enemy=<种类>`（按蛐蛐种类名的历史胜率 = 胜场/总场数，两个方向的对局都计入）、`GET /api/stats`。详见 `server/README.md`。
+- 服务器接口：`POST /api/records`（接收记录）、`GET /api/winrate?selfColor=<体色id>&selfPart=<部位id>&enemyColor=<体色id>&enemyPart=<部位id>`（按蛐蛐种类 id 对的历史胜率 = 胜场/总场数，两个方向的对局都计入）、`GET /api/stats`。详见 `server/README.md`。
 
 ## 目录结构
 
@@ -98,11 +98,11 @@ cd server && go build -o ququ-server.exe . && ./ququ-server.exe
 
 ## 输出数据格式
 
-`cricket_battles.jsonl` 中目前有三种记录（`Kind` 字段区分）：
+`cricket_battles.jsonl` 中目前有三种记录（`Kind` 字段区分）。蛐蛐种类的稳定标识是 **`ColorId`（体色）+ `PartId`（部位）**，均为游戏 `Config.CricketParts` 配置索引（体色 109~144，部位/促织王 0~108；促织王/呆物 `ColorId` 为 -1，读取失败为 -1）；蛐蛐可以改名，所以 `Name` 只是显示名，不能用来标识种类。
 
-- `UiMatch`：带战斗界面的对战，**每一局**一条，含双方蛐蛐名字、Initial/Final 完整快照（品级、耐力/斗性/耐久、气势/角力/牙钳等攻防属性、技能、伤势、战败/战死标记）。字段详见 `docs/UiMatch字段说明.md`——**修改记录字段时必须同步更新该文档**。
-- `EventBattle`：事件脚本模拟战（无界面），含双方初始快照、结束时的 Hp/Sp/耐久和 `Result`（0=左胜，1=右胜，其他=不战）。
-- `WagerBattle`：赌注斗蛐蛐整场结算，含胜负、对手 NPC 姓名/Id、太吾方每只蛐蛐赛后耐久。
+- `UiMatch`：带战斗界面的对战，**每一局**一条，含双方蛐蛐名字、ColorId/PartId、Initial/Final 完整快照（品级、耐力/斗性/耐久、气势/角力/牙钳等攻防属性、技能、伤势、战败/战死标记）。字段详见 `docs/UiMatch字段说明.md`——**修改记录字段时必须同步更新该文档**。
+- `EventBattle`：事件脚本模拟战（无界面），含双方初始快照（名字、ColorId/PartId、属性等）、结束时的 Hp/Sp/耐久和 `Result`（0=左胜，1=右胜，其他=不战）。
+- `WagerBattle`：赌注斗蛐蛐整场结算，含胜负、对手 NPC 姓名/Id、太吾方每只蛐蛐的名字、ColorId/PartId 和赛后耐久。
 
 ## 注意事项（安全与稳定性）
 

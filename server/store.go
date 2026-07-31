@@ -17,12 +17,19 @@ type Store struct {
 	db *sql.DB
 }
 
-// UiMatchResult 是解析出来的一条对局结果（只存种类名与获胜方，不存完整快照）。
+// UiMatchResult 是解析出来的一条对局结果（存种类名便于排查，种类 id 对用于胜率统计，不存完整快照）。
 type UiMatchResult struct {
 	Time       string
 	SelfName   string
 	EnemyName  string
 	WinnerName sql.NullString // ResultText 为 Unknown 时为 NULL，不计入胜场
+	// 种类标识：Config.CricketParts 配置索引；组合蛐蛐=体色+部位，促织王 ColorId=-1，记录缺失时为 -1
+	SelfColorId  int
+	SelfPartId   int
+	EnemyColorId int
+	EnemyPartId  int
+	WinnerColorId sql.NullInt64 // 与 WinnerName 同步为 NULL
+	WinnerPartId  sql.NullInt64
 }
 
 func OpenStore(path string) (*Store, error) {
@@ -55,11 +62,16 @@ func (s *Store) migrate() error {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			time TEXT,
 			self_name TEXT NOT NULL,
+			self_color_id INTEGER NOT NULL DEFAULT -1,
+			self_part_id INTEGER NOT NULL DEFAULT -1,
 			enemy_name TEXT NOT NULL,
-			winner_name TEXT
+			enemy_color_id INTEGER NOT NULL DEFAULT -1,
+			enemy_part_id INTEGER NOT NULL DEFAULT -1,
+			winner_name TEXT,
+			winner_color_id INTEGER,
+			winner_part_id INTEGER
 		)`,
-		`CREATE INDEX IF NOT EXISTS idx_uimr_pair ON ui_match_results(self_name, enemy_name)`,
-		`CREATE INDEX IF NOT EXISTS idx_uimr_winner ON ui_match_results(winner_name)`,
+		`CREATE INDEX IF NOT EXISTS idx_uimr_pair ON ui_match_results(self_color_id, self_part_id, enemy_color_id, enemy_part_id)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -69,17 +81,29 @@ func (s *Store) migrate() error {
 	return nil
 }
 
-// uiMatchLine 用于从 jsonl 行里解析 UiMatch 的种类名与胜负。
+// uiMatchLine 用于从 jsonl 行里解析 UiMatch 的种类名、种类 id 与胜负。
 type uiMatchLine struct {
 	Kind       string `json:"Kind"`
 	Time       string `json:"Time"`
 	ResultText string `json:"ResultText"`
 	Self       struct {
-		Name string `json:"Name"`
+		Name    string `json:"Name"`
+		ColorId *int   `json:"ColorId"`
+		PartId  *int   `json:"PartId"`
 	} `json:"Self"`
 	Enemy struct {
-		Name string `json:"Name"`
+		Name    string `json:"Name"`
+		ColorId *int   `json:"ColorId"`
+		PartId  *int   `json:"PartId"`
 	} `json:"Enemy"`
+}
+
+// idOrMinus1 把可缺失的 id 字段规整为 int：记录里没有该字段时记 -1。
+func idOrMinus1(p *int) int {
+	if p == nil {
+		return -1
+	}
+	return *p
 }
 
 // AddRecord 原样存档一条 jsonl 记录；UiMatch 额外解析写入 ui_match_results。
@@ -106,16 +130,31 @@ func (s *Store) AddRecord(line string) error {
 	if err := json.Unmarshal([]byte(line), &m); err != nil {
 		return err
 	}
+	selfColorId := idOrMinus1(m.Self.ColorId)
+	selfPartId := idOrMinus1(m.Self.PartId)
+	enemyColorId := idOrMinus1(m.Enemy.ColorId)
+	enemyPartId := idOrMinus1(m.Enemy.PartId)
 	winner := sql.NullString{}
+	var winnerColorId, winnerPartId sql.NullInt64
 	switch m.ResultText {
 	case "SelfWin":
 		winner = sql.NullString{String: m.Self.Name, Valid: true}
+		winnerColorId = sql.NullInt64{Int64: int64(selfColorId), Valid: true}
+		winnerPartId = sql.NullInt64{Int64: int64(selfPartId), Valid: true}
 	case "EnemyWin":
 		winner = sql.NullString{String: m.Enemy.Name, Valid: true}
+		winnerColorId = sql.NullInt64{Int64: int64(enemyColorId), Valid: true}
+		winnerPartId = sql.NullInt64{Int64: int64(enemyPartId), Valid: true}
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO ui_match_results(time, self_name, enemy_name, winner_name) VALUES(?,?,?,?)`,
-		m.Time, m.Self.Name, m.Enemy.Name, winner,
+		`INSERT INTO ui_match_results(
+			time, self_name, self_color_id, self_part_id,
+			enemy_name, enemy_color_id, enemy_part_id,
+			winner_name, winner_color_id, winner_part_id
+		) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		m.Time, m.Self.Name, selfColorId, selfPartId,
+		m.Enemy.Name, enemyColorId, enemyPartId,
+		winner, winnerColorId, winnerPartId,
 	)
 	return err
 }
@@ -156,17 +195,21 @@ func snippet(line string) string {
 	return line
 }
 
-// Winrate 计算 self 种类对 enemy 种类的历史胜率（两个方向的对局都计入）。
-// total 只统计已知胜负的局（winner_name 非 NULL）；无记录时返回 total=0。
-func (s *Store) Winrate(self, enemy string) (wins int, total int, err error) {
+// WinrateByIds 按种类 id 对计算历史胜率：self（体色,部位）对 enemy（体色,部位），两个方向的对局都计入。
+// 促织王的 ColorId 为 -1。total 只统计已知胜负的局（winner_name 非 NULL）；无记录时返回 total=0。
+// 没有 id 的旧记录（-1,-1）不会匹配任何合法 id 对（合法部位 id 均 >= 0），自然不计入。
+func (s *Store) WinrateByIds(selfColorId, selfPartId, enemyColorId, enemyPartId int) (wins int, total int, err error) {
 	row := s.db.QueryRow(
 		`SELECT
-			COALESCE(SUM(CASE WHEN winner_name = ? THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN winner_color_id = ? AND winner_part_id = ? THEN 1 ELSE 0 END), 0),
 			COUNT(*)
 		FROM ui_match_results
 		WHERE winner_name IS NOT NULL
-			AND ((self_name = ? AND enemy_name = ?) OR (self_name = ? AND enemy_name = ?))`,
-		self, self, enemy, enemy, self,
+			AND ((self_color_id = ? AND self_part_id = ? AND enemy_color_id = ? AND enemy_part_id = ?)
+				OR (self_color_id = ? AND self_part_id = ? AND enemy_color_id = ? AND enemy_part_id = ?))`,
+		selfColorId, selfPartId,
+		selfColorId, selfPartId, enemyColorId, enemyPartId,
+		enemyColorId, enemyPartId, selfColorId, selfPartId,
 	)
 	err = row.Scan(&wins, &total)
 	return wins, total, err
