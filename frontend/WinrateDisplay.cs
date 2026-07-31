@@ -18,12 +18,13 @@ namespace QuquData.Frontend
     /// </summary>
     internal static class WinrateQuerier
     {
-        /// <summary>单条缓存：Completed 后 HasData/Rate 有效；失败后隔一段时间重试。</summary>
+        /// <summary>单条缓存：Completed 后 HasData/Rate/Total 有效；失败后隔一段时间重试。</summary>
         private sealed class Entry
         {
             public bool Completed;
             public bool HasData;
             public float Rate;
+            public int Total;
             public bool InFlight;
             public DateTime NextRetryUtc;
         }
@@ -37,10 +38,12 @@ namespace QuquData.Frontend
             Timeout = TimeSpan.FromSeconds(3),
         };
 
-        /// <summary>查询胜率。返回 0=查询中，1=有数据（rate 有效，0~1），2=无历史数据。</summary>
-        public static int Query(int selfColor, int selfPart, int enemyColor, int enemyPart, out float rate)
+        /// <summary>查询胜率。返回 0=查询中，1=有数据（rate 有效，0~1；total 为总场次），2=无历史数据。</summary>
+        public static int Query(int selfColor, int selfPart, int enemyColor, int enemyPart,
+            out float rate, out int total)
         {
             rate = 0f;
+            total = 0;
             var key = (selfColor, selfPart, enemyColor, enemyPart);
             lock (_gate)
             {
@@ -54,6 +57,7 @@ namespace QuquData.Frontend
                     if (entry.HasData)
                     {
                         rate = entry.Rate;
+                        total = entry.Total;
                         return 1;
                     }
                     return 2;
@@ -72,12 +76,13 @@ namespace QuquData.Frontend
         {
             bool ok = false, hasData = false;
             float rate = 0f;
+            int total = 0;
             try
             {
                 string url = $"{Uploader.ServerUrl}/api/winrate" +
                     $"?selfColor={key.sc}&selfPart={key.sp}&enemyColor={key.ec}&enemyPart={key.ep}";
                 string body = await Client.GetStringAsync(url).ConfigureAwait(false);
-                ok = TryParseWinRate(body, out hasData, out rate);
+                ok = TryParseWinRate(body, out hasData, out rate, out total);
             }
             catch (Exception)
             {
@@ -91,6 +96,7 @@ namespace QuquData.Frontend
                     entry.Completed = true;
                     entry.HasData = hasData;
                     entry.Rate = rate;
+                    entry.Total = total;
                 }
                 else
                 {
@@ -99,11 +105,12 @@ namespace QuquData.Frontend
             }
         }
 
-        /// <summary>解析扁平 JSON 响应里的 "winRate":0.5 或 "winRate":null。</summary>
-        private static bool TryParseWinRate(string json, out bool hasData, out float rate)
+        /// <summary>解析扁平 JSON 响应里的 "winRate":0.5 或 "winRate":null，以及 "total":N。</summary>
+        private static bool TryParseWinRate(string json, out bool hasData, out float rate, out int total)
         {
             hasData = false;
             rate = 0f;
+            total = 0;
             const string key = "\"winRate\":";
             int i = json?.IndexOf(key, StringComparison.Ordinal) ?? -1;
             if (i < 0)
@@ -123,7 +130,26 @@ namespace QuquData.Frontend
                     System.Globalization.CultureInfo.InvariantCulture, out rate))
                 return false;
             hasData = true;
+            TryParseIntField(json, "\"total\":", out total);
             return true;
+        }
+
+        /// <summary>解析扁平 JSON 里的整数字段（如 "total":8），失败保持 0。</summary>
+        private static bool TryParseIntField(string json, string key, out int value)
+        {
+            value = 0;
+            int i = json.IndexOf(key, StringComparison.Ordinal);
+            if (i < 0)
+                return false;
+            i += key.Length;
+            while (i < json.Length && json[i] == ' ')
+                i++;
+            int j = i;
+            while (j < json.Length && (char.IsDigit(json[j]) || json[j] == '-'))
+                j++;
+            if (j == i)
+                return false;
+            return int.TryParse(json.Substring(i, j - i), out value);
         }
     }
 
@@ -225,14 +251,14 @@ namespace QuquData.Frontend
         {
             if (!WinrateContext.TryGetEnemySpecies(out int ec, out int ep))
                 return "";
-            int state = WinrateQuerier.Query(_selfColor, _selfPart, ec, ep, out float rate);
+            int state = WinrateQuerier.Query(_selfColor, _selfPart, ec, ep, out float rate, out int total);
             if (state == 0)
                 return ""; // 查询中不加后缀
             if (state == 2)
                 return " <color=#AAAAAA>无数据</color>";
             int pct = (int)(rate * 100f + 0.5f);
             string color = rate >= 0.5f ? "#6FD86F" : "#FF6F6F";
-            return $" <color={color}>{pct}%</color>";
+            return $" <color={color}>{pct}%({total})</color>";
         }
     }
 

@@ -19,7 +19,7 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
   - 补丁点（`frontend/FrontendPlugin.cs`）：
     - `CricketCombatContext.Simulate`（prefix/postfix）：每场三局两胜中的**每一局**前后各取一次双方完整状态快照。
     - `CricketCombatBlackBoard.StartCombat`（postfix）：拿双方名字、种类 id（`GetCricketItem` 返回的 `ItemDisplayData.CricketColorId/CricketPartId`）和 Self/Enemy 归属（按 `RuntimeId` 核对左右归属），合并成一条 `Kind = "UiMatch"` 记录。
-  - 选将界面胜率显示（`frontend/WinrateDisplay.cs`）：斗蛐蛐点促织罐打开"促织选择"窗口时，在每只背包蛐蛐名字后追加它对当前罐子对应敌方蛐蛐（`CricketCombatKit.Board.EnemyCrickets[jarIndex]`，0=先锋/1=大将/2=主帅）的历史胜率，数据来自 ququ-server 的 `GET /api/winrate`（种类 id 对，异步查询带缓存）。补丁点：
+  - 选将界面胜率显示（`frontend/WinrateDisplay.cs`）：斗蛐蛐点促织罐打开"促织选择"窗口时，在每只背包蛐蛐名字后追加它对当前罐子对应敌方蛐蛐（`CricketCombatKit.Board.EnemyCrickets[jarIndex]`，0=先锋/1=大将/2=主帅）的历史胜率，格式 `62%(8)`（胜率 + 总场次；无记录显示"无数据"），数据来自 ququ-server 的 `GET /api/winrate`（种类 id 对，异步查询带缓存）。补丁点：
     - `ViewCricketCombat.OnClickJar` / `HideSelectItemPanel`（均 private，postfix）：维护当前选择的罐子序号 `WinrateContext.CurrentJarIndex`。
     - `CricketCombatSelectableCardItem.Set`（卡片/简略模式格子）与 `CricketCombatSelectItemCell.SetData`（列表/详细模式格子）postfix：给格子挂 `WinrateBadge` 组件，反射读 `RowItemMain.textName` 取原名，用 `RowItemMain.SetName(原名 + 胜率)` 追加显示。
   - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量；胜率响应里的 `winRate` 也是手写解析。
