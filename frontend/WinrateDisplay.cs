@@ -15,10 +15,11 @@ namespace QuquData.Frontend
     /// <summary>
     /// 按种类 id 对向 ququ-server 查询历史胜率（GET /api/winrate），带缓存。
     /// 查询异步进行，失败静默（服务器不可达时保持"查询中"，10 秒后重试）。
+    /// 查询成功（含"无数据"）的结果缓存 60 秒，过期后重新查询，保证新打完的局能及时反映到界面。
     /// </summary>
     internal static class WinrateQuerier
     {
-        /// <summary>单条缓存：Completed 后 HasData/Rate/Total 有效；失败后隔一段时间重试。</summary>
+        /// <summary>单条缓存：Completed 后 HasData/Rate/Total 有效（60 秒过期）；失败后隔一段时间重试。</summary>
         private sealed class Entry
         {
             public bool Completed;
@@ -27,6 +28,7 @@ namespace QuquData.Frontend
             public int Total;
             public bool InFlight;
             public DateTime NextRetryUtc;
+            public DateTime ExpireUtc;
         }
 
         private static readonly object _gate = new object();
@@ -54,13 +56,18 @@ namespace QuquData.Frontend
                 }
                 if (entry.Completed)
                 {
-                    if (entry.HasData)
+                    if (DateTime.UtcNow < entry.ExpireUtc)
                     {
-                        rate = entry.Rate;
-                        total = entry.Total;
-                        return 1;
+                        if (entry.HasData)
+                        {
+                            rate = entry.Rate;
+                            total = entry.Total;
+                            return 1;
+                        }
+                        return 2;
                     }
-                    return 2;
+                    // 缓存过期：重置后重新查询，避免"无数据"永久粘住
+                    entry.Completed = false;
                 }
                 if (!entry.InFlight && DateTime.UtcNow >= entry.NextRetryUtc)
                 {
@@ -97,6 +104,7 @@ namespace QuquData.Frontend
                     entry.HasData = hasData;
                     entry.Rate = rate;
                     entry.Total = total;
+                    entry.ExpireUtc = DateTime.UtcNow.AddSeconds(60);
                 }
                 else
                 {

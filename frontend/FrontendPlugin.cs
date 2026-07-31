@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.5.1")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.5.2")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
