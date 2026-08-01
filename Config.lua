@@ -1,18 +1,29 @@
 return {
 	Title = "ququ-data",
 	Author = "ququ",
-	Version = "0.5.5.0",
-	Description = "本地开发的数据 Mod：记录每场斗蛐蛐的双方信息、初始/结束状态和胜负，输出到 Mod/ququ-data/cricket_battles.jsonl 并上报 ququ-server；在斗蛐蛐选将界面显示背包蛐蛐对当前敌方蛐蛐的历史胜率。",
+	Version = "0.5.6.0",
+	Description = "本地开发的数据 Mod：记录每场斗蛐蛐的双方信息、初始/结束状态和胜负，上报 ququ-server（Debug模式下额外写入本地 Mod/ququ-data/cricket_battles.jsonl）；在斗蛐蛐选将界面显示背包蛐蛐对当前敌方蛐蛐的历史胜率。",
 	BackendPlugins = {
 		[1] = "QuquDataBackend.dll",
 	},
 	FrontendPlugins = {
 		[1] = "QuquDataFrontend.dll",
 	},
-	FileId = 0,
+	-- FileId 必须是非零固定值：为 0 时游戏每次扫描都重新分配临时 id（两次扫描会在 1/2 间来回跳），
+	-- 导致 ModSettings.Lua 里存的 0_1 与实际注册的 0_2 不一致，保存设置时游戏自身抛 KeyNotFoundException。
+	-- 固定为 1 后与 SaveGames/ModSettings.Lua 的 ModNameToTempFileIdCache(ququ-data=1) / ModOrder(0_1) 对齐。
+	FileId = 1,
 	Source = 0,
 	GameVersion = "1.0.7.0",
-	DefaultSettings = { },
+	DefaultSettings = {
+		[1] = {
+			SettingType = "Toggle",
+			Key = "DebugMode",
+			DisplayName = "Debug模式",
+			Description = "开启后额外将每场斗蛐蛐记录追加写入 Mod/ququ-data/cricket_battles.jsonl（仅调试用）；关闭时只上报服务器。",
+			DefaultValue = false,
+		},
+	},
 	TagList = {
 		[1] = "Extensions",
 	},

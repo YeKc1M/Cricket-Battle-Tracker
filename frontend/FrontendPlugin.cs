@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.5.5")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.5.6")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -27,6 +27,31 @@ namespace QuquData.Frontend
                 DebugLog.Log($"[ququ-data] PatchAll FAILED: {ex}");
             }
             CricketMatchRecorder.Init();
+            ReadDebugModeSetting();
+        }
+
+        public override void OnModSettingUpdate()
+        {
+            ReadDebugModeSetting();
+        }
+
+        /// <summary>读取游戏内 Mod 设置的「Debug模式」开关。GetSetting 行为未实测，每步打日志方便排查。</summary>
+        private void ReadDebugModeSetting()
+        {
+            try
+            {
+                DebugLog.Log($"[ququ-data] ReadDebugModeSetting: ModIdStr={this.ModIdStr}");
+                // 注意 GetSetting 第三参是 ref 而非 out
+                bool enabled = false;
+                bool ok = ModManager.GetSetting(this.ModIdStr, "DebugMode", ref enabled);
+                DebugLog.Log($"[ququ-data] GetSetting(DebugMode) returned {ok}, value={enabled}");
+                if (ok)
+                    CricketMatchRecorder.DebugMode = enabled;
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] Read DebugMode setting failed: {ex}");
+            }
         }
 
         public override void Dispose()
@@ -86,6 +111,9 @@ namespace QuquData.Frontend
     internal static class CricketMatchRecorder
     {
         private static string _logFilePath;
+
+        /// <summary>Debug 模式开关（游戏内 Mod 设置界面控制）：开启才写本地 jsonl，HTTP 上报恒发。</summary>
+        public static bool DebugMode;
 
         // Simulate 执行前后暂存的快照
         private static CricketStateSnapshot _initL, _initR, _finalL, _finalR;
@@ -197,8 +225,12 @@ namespace QuquData.Frontend
                 sb.Append('}');
                 sb.Append('}');
                 string line = sb.ToString();
-                AppendLine(line);
-                // 本地 jsonl 仅作 debug，同时实时上报服务器（失败丢弃不重试）
+                if (DebugMode)
+                {
+                    // 本地 jsonl 仅作 debug，由游戏内 Mod 设置的「Debug模式」开关控制
+                    AppendLine(line);
+                }
+                // HTTP 上报不受 DebugMode 影响（失败丢弃不重试）
                 Uploader.Upload(line);
             }
             catch (Exception)

@@ -1,3 +1,4 @@
+using System;
 using GameData.Domains;
 using GameData.Utilities;
 using HarmonyLib;
@@ -5,7 +6,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData
 {
-    [PluginConfig("QuquData", "ququ", "0.5.5")]
+    [PluginConfig("QuquData", "ququ", "0.5.6")]
     public class Plugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -15,6 +16,31 @@ namespace QuquData
             _harmony = new Harmony("ququ.data");
             _harmony.PatchAll(typeof(Plugin).Assembly);
             AdaptableLog.Info($"[ququ-data] Mod initialized. Cricket battle log -> {CricketBattleRecorder.LogPath}");
+            ReadDebugModeSetting();
+        }
+
+        public override void OnModSettingUpdate()
+        {
+            ReadDebugModeSetting();
+        }
+
+        /// <summary>读取游戏内 Mod 设置的「Debug模式」开关。GetSetting 行为未实测，每步打日志方便排查。</summary>
+        private void ReadDebugModeSetting()
+        {
+            try
+            {
+                AdaptableLog.Info($"[ququ-data] ReadDebugModeSetting: ModIdStr={this.ModIdStr}");
+                // 注意 GetSetting 第三参是 ref 而非 out（前后端皆同）
+                bool enabled = false;
+                bool ok = DomainManager.Mod.GetSetting(this.ModIdStr, "DebugMode", ref enabled);
+                AdaptableLog.Info($"[ququ-data] GetSetting(DebugMode) returned {ok}, value={enabled}");
+                if (ok)
+                    CricketBattleRecorder.DebugMode = enabled;
+            }
+            catch (Exception ex)
+            {
+                AdaptableLog.Warning($"[ququ-data] Read DebugMode setting failed: {ex}", false);
+            }
         }
 
         public override void OnLoadedArchiveData()
