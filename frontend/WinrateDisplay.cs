@@ -40,6 +40,10 @@ namespace QuquData.Frontend
             Timeout = TimeSpan.FromSeconds(3),
         };
 
+        /// <summary>并发上限：同时进行的胜率 HTTP 请求最多 10 个，多出的排队等待。</summary>
+        private static readonly System.Threading.SemaphoreSlim Throttle =
+            new System.Threading.SemaphoreSlim(10);
+
         /// <summary>查询胜率。返回 0=查询中，1=有数据（rate 有效，0~1；total 为总场次），2=无历史数据。</summary>
         public static int Query(int selfColor, int selfPart, int enemyColor, int enemyPart,
             out float rate, out int total)
@@ -84,16 +88,24 @@ namespace QuquData.Frontend
             bool ok = false, hasData = false;
             float rate = 0f;
             int total = 0;
+            await Throttle.WaitAsync().ConfigureAwait(false);
             try
             {
                 string url = $"{Uploader.ServerUrl}/api/winrate" +
                     $"?selfColor={key.sc}&selfPart={key.sp}&enemyColor={key.ec}&enemyPart={key.ep}";
                 string body = await Client.GetStringAsync(url).ConfigureAwait(false);
                 ok = TryParseWinRate(body, out hasData, out rate, out total);
+                if (!ok)
+                    DebugLog.Log($"[ququ-data] Winrate parse failed: {url} -> {body}");
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // 服务器不可达等：不缓存，稍后重试
+                DebugLog.Log($"[ququ-data] Winrate request failed ({key}): {ex.Message}");
+            }
+            finally
+            {
+                Throttle.Release();
             }
             lock (_gate)
             {
@@ -192,6 +204,44 @@ namespace QuquData.Frontend
                 return false;
             }
         }
+
+        /// <summary>
+        /// 打开/切换促织选择面板时，对背包所有可选蛐蛐（Board.TaiwuAllowCrickets，与面板数据源一致）
+        /// 并发预取对当前敌方蛐蛐的胜率，格子渲染时即可直接命中缓存。
+        /// 相同种类 id 对由 WinrateQuerier 自动去重，重复调用无副作用。
+        /// </summary>
+        public static void PrefetchWinrates()
+        {
+            try
+            {
+                if (!TryGetEnemySpecies(out int ec, out int ep))
+                {
+                    DebugLog.Log($"[ququ-data] Prefetch skipped: no enemy for jar {CurrentJarIndex}.");
+                    return;
+                }
+                IReadOnlyDictionary<int, ItemDisplayData> allow = CricketCombatKit.Board?.TaiwuAllowCrickets;
+                if (allow == null)
+                {
+                    DebugLog.Log("[ququ-data] Prefetch skipped: TaiwuAllowCrickets is null.");
+                    return;
+                }
+                int fired = 0;
+                foreach (KeyValuePair<int, ItemDisplayData> pair in allow)
+                {
+                    ItemDisplayData data = pair.Value;
+                    if (data == null || data.RealKey.ItemType != 11) // 11 = 蛐蛐
+                        continue;
+                    WinrateQuerier.Query(data.CricketColorId, data.CricketPartId, ec, ep,
+                        out _, out _);
+                    fired++;
+                }
+                DebugLog.Log($"[ququ-data] Prefetch jar={CurrentJarIndex} enemy=({ec},{ep}): {fired}/{allow.Count} crickets queried.");
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] Prefetch FAILED: {ex}");
+            }
+        }
     }
 
     /// <summary>
@@ -212,6 +262,7 @@ namespace QuquData.Frontend
         private string _baseName;
         private string _appliedSuffix = "\0"; // 初始化为不可能的字符，保证首次必刷新
         private bool _valid;
+        private static bool _bindLogged;
 
         public void Bind(RowItemMain row, ItemDisplayData data)
         {
@@ -230,10 +281,20 @@ namespace QuquData.Frontend
                 _baseName = baseName;
                 _appliedSuffix = "\0"; // 强制下一帧重算并写入
                 _valid = true;
+                if (!_bindLogged)
+                {
+                    _bindLogged = true;
+                    DebugLog.Log($"[ququ-data] WinrateBadge first bind ok: cricket=({_selfColor},{_selfPart}).");
+                }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 _valid = false;
+                if (!_bindLogged)
+                {
+                    _bindLogged = true;
+                    DebugLog.Log($"[ququ-data] WinrateBadge bind FAILED: {ex}");
+                }
             }
         }
 
@@ -270,7 +331,7 @@ namespace QuquData.Frontend
         }
     }
 
-    /// <summary>点促织罐（打开/切换促织选择面板）：记录正在选第几个罐子。</summary>
+    /// <summary>点促织罐（打开/切换促织选择面板）：记录正在选第几个罐子，并并发预取所有可选蛐蛐的胜率。</summary>
     [HarmonyPatch(typeof(ViewCricketCombat), "OnClickJar")]
     internal static class OnClickJarPatch
     {
@@ -279,9 +340,11 @@ namespace QuquData.Frontend
             try
             {
                 WinrateContext.CurrentJarIndex = jarIndex;
+                WinrateContext.PrefetchWinrates();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                DebugLog.Log($"[ququ-data] OnClickJar postfix FAILED: {ex}");
             }
         }
     }
