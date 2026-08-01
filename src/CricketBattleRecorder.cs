@@ -124,6 +124,9 @@ namespace QuquData
 
         public static string LogPath => LogFilePath;
 
+        /// <summary>Debug 模式开关（游戏内 Mod 设置界面控制）：开启才写本地 jsonl，HTTP 上报恒发。</summary>
+        public static bool DebugMode;
+
         public static void OnSetBattlers(ItemKey keyA, ItemKey keyB)
         {
             try
@@ -249,11 +252,15 @@ namespace QuquData
         private static void Write(object record)
         {
             string json = JsonSerializer.Serialize(record, JsonOptions);
-            string dir = Path.GetDirectoryName(LogFilePath);
-            if (!Directory.Exists(dir))
-                Directory.CreateDirectory(dir);
-            File.AppendAllText(LogFilePath, json + "\n");
-            // 本地 jsonl 仅作 debug，同时实时上报服务器（失败丢弃不重试）
+            if (DebugMode)
+            {
+                // 本地 jsonl 仅作 debug，由游戏内 Mod 设置的「Debug模式」开关控制
+                string dir = Path.GetDirectoryName(LogFilePath);
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+                File.AppendAllText(LogFilePath, json + "\n");
+            }
+            // HTTP 上报不受 DebugMode 影响（失败丢弃不重试）
             BattleUploader.Upload(json);
         }
     }

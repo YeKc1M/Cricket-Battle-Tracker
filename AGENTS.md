@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-`ququ-data` 是游戏《太吾绘卷》（The Scroll of Taiwu）的一个本地开发数据 Mod。它的功能是记录每场斗蛐蛐（促织对战）的双方信息、初始/结束状态和胜负结果，逐行追加写入游戏根目录下 `Mod/ququ-data/cricket_battles.jsonl`（一行一条 JSON）。
+`ququ-data` 是游戏《太吾绘卷》（The Scroll of Taiwu）的一个本地开发数据 Mod。它的功能是记录每场斗蛐蛐（促织对战）的双方信息、初始/结束状态和胜负结果，实时 HTTP 上报到 ququ-server；仅当游戏内 Mod 设置的「Debug模式」开启时，才逐行追加写入游戏根目录下 `Mod/ququ-data/cricket_battles.jsonl`（一行一条 JSON，仅作 debug 用途）。
 
 Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架构：
 
@@ -25,11 +25,11 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
   - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量；胜率响应里的 `winRate` 也是手写解析。
   - 日志路径从前端程序集目录向上最多 5 级查找 `Mod/ququ-data` 目录。
 
-`Config.lua` 是游戏 Mod 系统的配置文件，声明了前后端插件 dll 名、版本、描述等元数据。
+`Config.lua` 是游戏 Mod 系统的配置文件，声明了前后端插件 dll 名、版本、描述等元数据，以及 `DefaultSettings` 设置项（目前一项：`DebugMode` Toggle，默认关）。游戏内 Mod 管理界面会按 `DefaultSettings` 自动生成设置 UI，前后端插件分别在 `OnModSettingUpdate()` 钩子里用 `DomainManager.Mod.GetSetting`（后端）/ `ModManager.GetSetting`（前端）读取，即时生效（`NeedRestartWhenSettingChanged = false`）。
 
 ## 数据上报与 ququ-server
 
-除写本地 jsonl（仅作 debug 用途）外，每条记录在**产生的当下**还会直接 HTTP 上报到本机的 `ququ-server`（`server/`，Go + Gin + SQLite）：
+每条记录在**产生的当下**都会直接 HTTP 上报到本机的 `ququ-server`（`server/`，Go + Gin + SQLite）；本地 jsonl 仅作 debug 用途，只在游戏内 Mod 设置「Debug模式」开启时写入（默认关）：
 
 - 后端插件由 `src/BattleUploader.cs` 上报（EventBattle/WagerBattle），前端插件由 `frontend/Uploader.cs` 上报（UiMatch），均为 fire-and-forget：**服务器不可达即丢弃该条，不重试、不补传、无偏移量持久化**。
 - 服务器地址默认 `http://127.0.0.1:8080`，可用游戏根目录 `Mod/ququ-data/server_url.txt` 的第一行覆盖。
@@ -88,7 +88,7 @@ cd server && go build -o ququ-server.exe . && ./ququ-server.exe
 项目**没有自动化测试**。验证方式是：
 
 1. `./deploy.sh` 部署后启动游戏，实际打几场斗蛐蛐。
-2. 检查 `../Mod/ququ-data/cricket_battles.jsonl` 是否按预期追加记录（`docs/cricket_battles.jsonl` 有真实示例可对照）。
+2. 在游戏内 Mod 管理界面打开 ququ-data 的「Debug模式」开关后，检查 `../Mod/ququ-data/cricket_battles.jsonl` 是否按预期追加记录（`docs/cricket_battles.jsonl` 有真实示例可对照；开关关闭时 jsonl 不增长属正常）。
 3. 游戏日志里搜 `[ququ-data]` 前缀的 `AdaptableLog` 输出（后端）确认初始化与记录成功。
 4. 若启动了 ququ-server：调 `GET /api/stats` 确认记录同步到库；`server/ququ-server.exe -import docs/cricket_battles.jsonl` 可导入存量数据。
 
@@ -114,5 +114,6 @@ cd server && go build -o ququ-server.exe . && ./ququ-server.exe
 - 不要删除或截断 `cricket_battles.jsonl`——它是用户积累的战斗数据，代码只做追加写。
 - `server/ququ.db`、`server/ququ-server.exe`、`server/server.log` 是服务器运行时产物，不要提交；已被 `.gitignore` 忽略。
 - Harmony 补丁直接作用于游戏运行中的程序集，签名错误（改名/换参数）会在运行时静默失配或抛异常；修改补丁点后用游戏实测验证。
+- `Config.lua` 的 `FileId` 必须保持非零固定值（当前为 1）：本地 mod（`Source = 0`）若 `FileId = 0`，游戏每次扫描都重新分配临时 ModId（一次启动内两次扫描会在 1/2 间漂移），导致 `SaveGames/ModSettings.Lua` 里持久化的 `0_N` 与运行时注册的 id 不一致，在 Mod 管理界面保存设置时游戏自身抛 `KeyNotFoundException`（反编译 `ModManager.ReadModInfo`/`CreateTempModId` 证实）。改动 FileId 后需同步检查 `SaveGames/ModSettings.Lua` 的 `ModNameToTempFileIdCache` 与 `ModOrder` 是否一致。
 - 前端引用 `Assembly-CSharp.dll` 等游戏私有程序集，不要把它们复制进仓库或输出目录。
 - `bin/`、`obj/` 已被 `.gitignore` 忽略。
