@@ -63,9 +63,6 @@ hello
 ### 查询胜率（上面灌的数据：紫牙青(109,66) 对 三段锦(-1,19)，wins=1, total=3；胜负未知那局不计入）
 GET {{host}}/api/winrate?selfColor=109&selfPart=66&enemyColor=-1&enemyPart=19
 
-### 查询胜率（上面灌的数据：紫牙青(109,66) 对 三段锦(-1,19)，wins=1, total=3；胜负未知那局不计入）
-GET {{host}}/api/winrate?selfColor=2&selfPart=0&enemyColor=10&enemyPart=0
-
 ### 查询胜率（反方向，wins/total 互换）
 GET {{host}}/api/winrate?selfColor=-1&selfPart=19&enemyColor=10&enemyPart=66
 
@@ -77,3 +74,6 @@ GET {{host}}/api/winrate?selfColor=109&selfPart=66
 
 ### 统计（各 Kind 条数 + ui_match_results 总数）
 GET {{host}}/api/stats
+
+### 查询胜率（上面灌的数据：紫牙青(109,66) 对 三段锦(-1,19)，wins=1, total=3；胜负未知那局不计入）
+GET {{host}}/api/winrate?selfColor=1&selfPart=0&enemyColor=19&enemyPart=0

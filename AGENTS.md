@@ -19,7 +19,10 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
   - 补丁点（`frontend/FrontendPlugin.cs`）：
     - `CricketCombatContext.Simulate`（prefix/postfix）：每场三局两胜中的**每一局**前后各取一次双方完整状态快照。
     - `CricketCombatBlackBoard.StartCombat`（postfix）：拿双方名字、种类 id（`GetCricketItem` 返回的 `ItemDisplayData.CricketColorId/CricketPartId`）和 Self/Enemy 归属（按 `RuntimeId` 核对左右归属），合并成一条 `Kind = "UiMatch"` 记录。
-  - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量。
+  - 选将界面胜率显示（`frontend/WinrateDisplay.cs`）：斗蛐蛐点促织罐打开"促织选择"窗口时，在每只背包蛐蛐名字后追加它对当前罐子对应敌方蛐蛐（`CricketCombatKit.Board.EnemyCrickets[jarIndex]`，0=先锋/1=大将/2=主帅）的历史胜率，格式 `62%(8)`（胜率 + 总场次；无记录显示"无数据"），数据来自 ququ-server 的 `GET /api/winrate`（种类 id 对，异步查询带缓存，结果缓存 60 秒过期后重新查询，避免新数据不刷新；同时进行的 HTTP 请求并发上限 10，多出的排队）。补丁点：
+    - `ViewCricketCombat.OnClickJar` / `HideSelectItemPanel`（均 private，postfix）：维护当前选择的罐子序号 `WinrateContext.CurrentJarIndex`；`OnClickJar` 时并发预取所有可选蛐蛐（`Board.TaiwuAllowCrickets`，与面板数据源一致）对当前敌方蛐蛐的胜率。
+    - `CricketCombatSelectableCardItem.Set`（卡片/简略模式格子）与 `CricketCombatSelectItemCell.SetData`（列表/详细模式格子）postfix：给格子挂 `WinrateBadge` 组件，反射读 `RowItemMain.textName` 取原名，用 `RowItemMain.SetName(原名 + 胜率)` 追加显示。
+  - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量；胜率响应里的 `winRate` 也是手写解析。
   - 日志路径从前端程序集目录向上最多 5 级查找 `Mod/ququ-data` 目录。
 
 `Config.lua` 是游戏 Mod 系统的配置文件，声明了前后端插件 dll 名、版本、描述等元数据。
@@ -43,7 +46,9 @@ src/
 frontend/
   ququ-data-frontend.csproj 前端插件项目（netstandard2.1）
   FrontendPlugin.cs       前端插件入口 + UiMatch 记录逻辑
-  Uploader.cs             前端 UiMatch 实时上报 ququ-server（手写 JSON 请求体）
+  Uploader.cs             前端 UiMatch 实时上报 ququ-server（手写 JSON 请求体）；ServerUrl 属性供胜率查询复用
+  WinrateDisplay.cs       选将界面胜率显示（WinrateQuerier 查询缓存 / WinrateContext 罐子上下文 / WinrateBadge 格子组件 + 4 个补丁类）
+  DebugLog.cs             前端调试日志，追加写 Mod/ququ-data/frontend_debug.log（排查用，任何失败静默）
 server/
   main.go / store.go / handlers.go  ququ-server（Go + Gin + SQLite，详见 server/README.md）
   go.mod

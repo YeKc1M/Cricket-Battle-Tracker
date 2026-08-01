@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.4.0")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.5.5")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -17,7 +17,15 @@ namespace QuquData.Frontend
         public override void Initialize()
         {
             _harmony = new Harmony("ququ.data.frontend");
-            _harmony.PatchAll(typeof(FrontendPlugin).Assembly);
+            try
+            {
+                _harmony.PatchAll(typeof(FrontendPlugin).Assembly);
+                DebugLog.Log($"[ququ-data] Frontend plugin initialized, patches applied.");
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] PatchAll FAILED: {ex}");
+            }
             CricketMatchRecorder.Init();
         }
 
