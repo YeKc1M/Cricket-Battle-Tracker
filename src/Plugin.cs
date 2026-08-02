@@ -6,7 +6,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData
 {
-    [PluginConfig("QuquData", "ququ", "0.5.6")]
+    [PluginConfig("QuquData", "ququ", "0.6.0")]
     public class Plugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;

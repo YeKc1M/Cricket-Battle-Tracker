@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.5.6")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.6.0")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -243,7 +243,7 @@ namespace QuquData.Frontend
             }
         }
 
-        private static void AppendSnapshot(StringBuilder sb, CricketStateSnapshot s)
+        internal static void AppendSnapshot(StringBuilder sb, CricketStateSnapshot s)
         {
             sb.Append("{\"Grade\":").Append(s.Grade);
             sb.Append(",\"Hp\":\"").Append(s.Hp).Append('/').Append(s.CoreHp).Append('"');
@@ -276,7 +276,7 @@ namespace QuquData.Frontend
             AppendJsonString(sb, value);
         }
 
-        private static void AppendJsonString(StringBuilder sb, string value)
+        internal static void AppendJsonString(StringBuilder sb, string value)
         {
             if (value == null)
             {

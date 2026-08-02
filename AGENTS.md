@@ -22,6 +22,7 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
   - 选将界面胜率显示（`frontend/WinrateDisplay.cs`）：斗蛐蛐点促织罐打开"促织选择"窗口时，在每只背包蛐蛐名字后追加它对当前罐子对应敌方蛐蛐（`CricketCombatKit.Board.EnemyCrickets[jarIndex]`，0=先锋/1=大将/2=主帅）的历史胜率，格式 `62%(8)`（胜率 + 总场次；无记录显示"无数据"），数据来自 ququ-server 的 `GET /api/winrate`（种类 id 对，异步查询带缓存，结果缓存 60 秒过期后重新查询，避免新数据不刷新；同时进行的 HTTP 请求并发上限 10，多出的排队）。补丁点：
     - `ViewCricketCombat.OnClickJar` / `HideSelectItemPanel`（均 private，postfix）：维护当前选择的罐子序号 `WinrateContext.CurrentJarIndex`；`OnClickJar` 时并发预取所有可选蛐蛐（`Board.TaiwuAllowCrickets`，与面板数据源一致）对当前敌方蛐蛐的胜率。
     - `CricketCombatSelectableCardItem.Set`（卡片/简略模式格子）与 `CricketCombatSelectItemCell.SetData`（列表/详细模式格子）postfix：给格子挂 `WinrateBadge` 组件，反射读 `RowItemMain.textName` 取原名，用 `RowItemMain.SetName(原名 + 胜率)` 追加显示。
+  - 模拟对战调试页（`frontend/SimBattle.cs`）：游戏内按 **F8** 开关 IMGUI 窗口，双方出战蛐蛐均可指定为背包真实蛐蛐或品种模板（遍历 `Config.CricketParts.Instance`，呆物/真色/促织王/体色×部位，满状态），设次数 N 后分帧批量模拟（窗口 `Update()` 每帧最多 50 场），每场重新构造双方 `CricketCombatData` 和 `new CricketCombatContext(l, r, false, SimRandomBridge)` 跑 `Simulate()`，产出一条 `Kind = "SimBattle"` 记录经 `Uploader.Upload` 上报（字段见 `docs/SimBattle字段说明.md`）。背包蛐蛐取数走角色菜单同款两步异步：`CharacterDomainMethod.AsyncCall.GetCharacterItemsDisplayData`（背包物品，滤 `RealKey.ItemType == 11`）→ `ItemDomainMethod.AsyncCall.GetCricketDataList`（批量伤势/灵性，与请求 keys 按下标对应）；**不能调** `TaiwuDomainMethod.AsyncCall.GetCricketCombatTaiwuDisplayData`——其后端实现直接访问 `_taiwuChar.GetInventory()`，未载入存档时 `_taiwuChar` 为 null 会把 GameData.exe 崩掉（该路径只在斗蛐蛐界面内由 `CricketCombatBlackBoard.RequestData` 调用）。背包加载有 10 秒超时（后端断开时回调永不返回），未载入存档时显示提示。构造战斗数据照抄 `CricketCombatDisplayData` ctor 的做法（不能直接 new 它，内部依赖战斗中的 `CricketCombatKit.Board` 会 NRE）；模板耐久按游戏生成公式基础值 `品级+1+总耐力/20`。窗口宿主由 `ViewMainMenu.OnInit` postfix 一次性创建（`new GameObject("QuquSimBattle")` + `DontDestroyOnLoad`）。
   - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量；胜率响应里的 `winRate` 也是手写解析。
   - 日志路径从前端程序集目录向上最多 5 级查找 `Mod/ququ-data` 目录。
 
@@ -31,7 +32,7 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
 
 每条记录在**产生的当下**都会直接 HTTP 上报到本机的 `ququ-server`（`server/`，Go + Gin + SQLite）；本地 jsonl 仅作 debug 用途，只在游戏内 Mod 设置「Debug模式」开启时写入（默认关）：
 
-- 后端插件由 `src/BattleUploader.cs` 上报（EventBattle/WagerBattle），前端插件由 `frontend/Uploader.cs` 上报（UiMatch），均为 fire-and-forget：**服务器不可达即丢弃该条，不重试、不补传、无偏移量持久化**。
+- 后端插件由 `src/BattleUploader.cs` 上报（EventBattle/WagerBattle），前端插件由 `frontend/Uploader.cs` 上报（UiMatch/SimBattle），均为 fire-and-forget：**服务器不可达即丢弃该条，不重试、不补传、无偏移量持久化**。
 - 服务器地址默认 `http://127.0.0.1:8080`，可用游戏根目录 `Mod/ququ-data/server_url.txt` 的第一行覆盖。
 - 服务器接口：`POST /api/records`（接收记录）、`GET /api/winrate?selfColor=<体色id>&selfPart=<部位id>&enemyColor=<体色id>&enemyPart=<部位id>`（按蛐蛐种类 id 对的历史胜率 = 胜场/总场数，两个方向的对局都计入）、`GET /api/stats`。详见 `server/README.md`。
 
@@ -48,6 +49,7 @@ frontend/
   FrontendPlugin.cs       前端插件入口 + UiMatch 记录逻辑
   Uploader.cs             前端 UiMatch 实时上报 ququ-server（手写 JSON 请求体）；ServerUrl 属性供胜率查询复用
   WinrateDisplay.cs       选将界面胜率显示（WinrateQuerier 查询缓存 / WinrateContext 罐子上下文 / WinrateBadge 格子组件 + 4 个补丁类）
+  SimBattle.cs            模拟对战调试页（SimRandomBridge 独立随机桥 / SimCricketSelector 槽位选择 / SimSpeciesList 品种清单 / SimBattleRunner 批量模拟与上报 / SimBattleWindow IMGUI 窗口 F8 开关 + ViewMainMenu.OnInit 宿主补丁）
   DebugLog.cs             前端调试日志，追加写 Mod/ququ-data/frontend_debug.log（排查用，任何失败静默）
 server/
   main.go / store.go / handlers.go  ququ-server（Go + Gin + SQLite，详见 server/README.md）
@@ -56,6 +58,7 @@ Config.lua                游戏 Mod 配置（Title/Version/插件 dll 声明）
 deploy.sh                 编译并部署到 ../Mod/ququ-data/
 docs/
   UiMatch字段说明.md       UiMatch 记录每个字段的详细说明（改字段时必须同步更新）
+  SimBattle字段说明.md     SimBattle（模拟对战）记录每个字段的详细说明（改字段时必须同步更新）
   cricket_battles.jsonl   真实输出的示例数据
 ```
 
@@ -106,6 +109,7 @@ cd server && go build -o ququ-server.exe . && ./ququ-server.exe
 `cricket_battles.jsonl` 中目前有三种记录（`Kind` 字段区分）。蛐蛐种类的稳定标识是 **`ColorId`（体色）+ `PartId`（部位）**，均为游戏 `Config.CricketParts` 配置索引（体色 109~144，部位/促织王 0~108；促织王/呆物 `ColorId` 为 -1，读取失败为 -1）；蛐蛐可以改名，所以 `Name` 只是显示名，不能用来标识种类。
 
 - `UiMatch`：带战斗界面的对战，**每一局**一条，含双方蛐蛐名字、ColorId/PartId、Initial/Final 完整快照（品级、耐力/斗性/耐久、气势/角力/牙钳等攻防属性、技能、伤势、战败/战死标记）。字段详见 `docs/UiMatch字段说明.md`——**修改记录字段时必须同步更新该文档**。
+- `SimBattle`：模拟对战调试页（游戏内 F8）跑出的模拟战，**每一场**一条，含 BatchId/BattleIndex/BattleCount、双方名字、ColorId/PartId、Source（Inventory/Template）、入场快照（与 UiMatch 快照同形状）和 Final 结束状态。只存 `raw_records`，不计入胜率。字段详见 `docs/SimBattle字段说明.md`——**修改记录字段时必须同步更新该文档**。
 - `EventBattle`：事件脚本模拟战（无界面），含双方初始快照（名字、ColorId/PartId、属性等）、结束时的 Hp/Sp/耐久和 `Result`（0=左胜，1=右胜，其他=不战）。
 - `WagerBattle`：赌注斗蛐蛐整场结算，含胜负、对手 NPC 姓名/Id、太吾方每只蛐蛐的名字、ColorId/PartId 和赛后耐久。
 

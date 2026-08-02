@@ -1,0 +1,103 @@
+# SimBattle 记录字段说明
+
+游戏内按 **F8** 打开「促织模拟对战」调试页（ququ-data 前端插件，IMGUI 窗口）。双方出战蛐蛐均可随意指定：**背包真实蛐蛐**（含伤势/灵性加成/当前耐久）或**品种模板**（`Config.CricketParts` 全品种含促织王，满状态，不要求背包里有）。设定次数 N 后分批模拟，**每一场**产生一条 `SimBattle` 记录，产生当下即 HTTP 上报 ququ-server（与 UiMatch 相同的 fire-and-forget 通道，不写本地 jsonl）。
+
+server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`，**不解析进 `ui_match_results`、不计入 `/api/winrate`**（模拟对阵含模板蛐蛐，混入会污染真实胜率）。
+
+## 顶层结构
+
+```json
+{
+  "Kind": "SimBattle",
+  "Time": "2026-08-01 21:30:00",
+  "BatchId": "3f6b2c1e-....",
+  "BattleIndex": 3,
+  "BattleCount": 100,
+  "ResultText": "SelfWin",
+  "Self":  { "Name": "...", "ColorId": 139, "PartId": 42, "Source": "Template", "Snapshot": {...} },
+  "Enemy": { "Name": "...", "ColorId": -1, "PartId": 14, "Source": "Inventory", "Snapshot": {...} },
+  "Final": { "Self": {"Hp": 84, "Sp": 100, "Durability": 12, "IsFail": false}, "Enemy": {...} }
+}
+```
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `Kind` | string | 记录类型，固定为 `"SimBattle"` |
+| `Time` | string | 记录写入时间，`yyyy-MM-dd HH:mm:ss`，本机时间 |
+| `BatchId` | string | 一批模拟（一次「开始模拟」）的 GUID，同批所有场次相同 |
+| `BattleIndex` | int | 本场在批内的序号，从 1 开始 |
+| `BattleCount` | int | 本批总场数 N |
+| `ResultText` | string | 本场胜负：`SelfWin` = 我方（窗口左侧槽位）胜，`EnemyWin` = 对方胜 |
+| `Self` | object | 我方蛐蛐（模拟时置于战斗左边） |
+| `Enemy` | object | 对方蛐蛐 |
+| `Final` | object | 双方**战斗结束时**的关键状态（见下） |
+
+`Self` / `Enemy` 结构相同：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `Name` | string | 蛐蛐显示名。背包蛐蛐为游戏内名字（含玩家改名）；模板蛐蛐为「体色名+部位名」组合名（无品级颜色标签） |
+| `ColorId` | int | 体色 id，`Config.CricketParts` 配置索引；促织王为 -1，呆物为 0，真色为其自身 id |
+| `PartId` | int | 部位 id；真色/呆物为 0，促织王为促织王模板 id |
+| `Source` | string | 出战来源：`Inventory` = 背包真实蛐蛐，`Template` = 品种模板 |
+| `Snapshot` | object | **本场开始时**的完整状态快照，字段形状与 UiMatch 的 `Initial`/`Final` 完全一致（见 `docs/UiMatch字段说明.md` 的「Initial / Final 状态快照」一节） |
+
+注意快照中 `Grade` 恒为 0：游戏自身的 `CricketCore` 隐式转换不从配置写入品级，真实 UiMatch 记录同样如此（游戏固有行为，模拟照抄）。
+
+## Final 结构
+
+`Final.Self` / `Final.Enemy` 结构相同，是战斗结束后的轻量状态（完整属性变化可从 `Snapshot` 与 `Final` 对比得出基础资源消耗）：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `Hp` | int | 结束时耐力（≤0 战败） |
+| `Sp` | int | 结束时斗性（≤0 战败） |
+| `Durability` | int | 结束时耐久（≤0 战死） |
+| `IsFail` | bool | 是否战败（三条资源任一耗尽） |
+
+## 模拟语义与数据构造
+
+- 每场都**重新构造**双方 `CricketCombatData` 和 `new CricketCombatContext(l, r, enableLog: false, simBridge)` 后 `Simulate()`（返回值为左胜=我方胜）；随机源是独立的 `System.Random` 桥（`SimRandomBridge`），不污染 Unity 全局随机流。
+- 背包蛐蛐列表经两步异步拉取：`GetCharacterItemsDisplayData`（背包物品，滤 `RealKey.ItemType == 11`）+ `GetCricketDataList`（批量伤势/灵性，与请求 keys 按下标对应），与角色菜单同路径，未载入存档时安全返回并提示（战斗专用的 `GetCricketCombatTaiwuDisplayData` 后端在未载入存档时会 NRE 崩溃，不可用）；加载超过 10 秒视为后端无响应，解除"加载中"。
+- 背包蛐蛐的构造照抄 `CricketCombatDisplayData` 的做法：`CricketCoreUtils.BuildCricketBaseProperty` + 灵性加成（`SpiritAddProperties`）+ `CricketPolymorphHelper.FindCricketSkill` 技能 + 当前伤势与耐久，Hp/Sp 回满。
+- 模板蛐蛐满状态、无伤势/灵性；耐久按游戏生成公式的基础值 `品级+1 + 总耐力/20`（去掉了生成时的 65%~135% 随机因子，品级规则照抄 `Cricket.CalcGrade`：促织王按 0 算）。
+- 「不战而胜」判定（双方呆物、品级差≥6 等）与真实战斗一致，由 `Simulate()` 内部的 `CheckWithoutFight` 执行；因此模板对模板也可能出现一方直接获胜。
+- 模拟是分帧执行的（每帧最多 50 场），大批量（如 10000 场）需要若干秒，窗口显示进度，可随时取消；已完成的场次记录已上报，不回滚。
+
+## 完整示例
+
+```json
+{
+  "Kind": "SimBattle",
+  "Time": "2026-08-01 21:30:00",
+  "BatchId": "3f6b2c1e-9a4d-4e2f-8b1a-5c7d2e0f1a2b",
+  "BattleIndex": 1,
+  "BattleCount": 10,
+  "ResultText": "SelfWin",
+  "Self": {
+    "Name": "正白玉鼎",
+    "ColorId": 139,
+    "PartId": 42,
+    "Source": "Template",
+    "Snapshot": {
+      "Grade": 0, "Hp": "120/120", "Sp": "100/100", "Durability": "12/12",
+      "Vigor": 55, "Strength": 40, "Bite": 48, "Deadliness": 5, "Damage": 10,
+      "Cripple": 3, "Defense": 8, "DamageReduce": 4, "Counter": 6,
+      "Skill": "AdvanceParry",
+      "Injury": { "Hp": 0, "Sp": 0, "Vigor": 0, "Strength": 0, "Bite": 0 },
+      "IsFail": false, "IsDie": false
+    }
+  },
+  "Enemy": {
+    "Name": "真三色",
+    "ColorId": -1,
+    "PartId": 14,
+    "Source": "Template",
+    "Snapshot": { "...": "..." }
+  },
+  "Final": {
+    "Self": { "Hp": 84, "Sp": 100, "Durability": 12, "IsFail": false },
+    "Enemy": { "Hp": 0, "Sp": 120, "Durability": 18, "IsFail": true }
+  }
+}
+```

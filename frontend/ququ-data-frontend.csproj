@@ -31,8 +31,28 @@
       <HintPath>..\..\The Scroll of Taiwu_Data\Managed\GameData.Shared.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="GameData.Serializer">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\GameData.Serializer.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GameData.Utilities">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\GameData.Utilities.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GameData.Utilities.Structure">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\GameData.Utilities.Structure.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>..\..\The Scroll of Taiwu_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>..\..\The Scroll of Taiwu_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Unity.TextMeshPro">
