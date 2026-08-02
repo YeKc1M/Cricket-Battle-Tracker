@@ -24,18 +24,18 @@ Mod 上报记录（三种 Kind 都收）。Body：
 { "lines": ["{\"Kind\":\"UiMatch\",...}", "..."] }
 ```
 
-每条原样写入 `raw_records`；`Kind == "UiMatch"` 的额外解析双方种类名/种类 id 和获胜方写入 `ui_match_results`。返回 `{"saved": n, "failed": m}`（格式坏的行计入 failed，其余照常入库）。
+每条原样写入 `raw_records`；`Kind == "UiMatch"` 与 `Kind == "SimBattle"`（批量模拟，与真实对战同一战斗引擎）的额外解析双方种类名/种类 id 和获胜方写入 `ui_match_results`。返回 `{"saved": n, "failed": m}`（格式坏的行计入 failed，其余照常入库）。
 
 ### `GET /api/winrate?selfColor=<体色id>&selfPart=<部位id>&enemyColor=<体色id>&enemyPart=<部位id>`
 
-按种类 id 对查询历史胜率，两个方向的对局都计入。id 是游戏 `Config.CricketParts` 配置索引（体色 109~144，部位/促织王 0~108）；促织王/呆物没有体色，`ColorId` 传 -1：
+按种类 id 对查询历史胜率，两个方向的对局都计入。id 是游戏 `Config.CricketParts` 配置索引（体色 109~144，部位/促织王 0~108）；促织王占体色槽位（`ColorId`=王自身 id 1~21、`PartId`=0），呆物为 (0,0)，读取失败才为 -1：
 
 - `wins`：双方为 {self, enemy} 且获胜方 id 对 = self 的条数
 - `total`：双方为 {self, enemy} 且胜负已知（`winner_name` 非 NULL）的条数
 - `winRate = wins / total`；无记录时为 `null`
 
 ```json
-{ "selfColor": 139, "selfPart": 42, "enemyColor": -1, "enemyPart": 14, "wins": 2, "total": 4, "winRate": 0.5 }
+{ "selfColor": 139, "selfPart": 42, "enemyColor": 14, "enemyPart": 0, "wins": 2, "total": 4, "winRate": 0.5 }
 ```
 
 ### `GET /api/stats`
@@ -45,7 +45,7 @@ Mod 上报记录（三种 Kind 都收）。Body：
 ## 数据表
 
 - `raw_records(id, kind, time, raw_json, created_at)`：原样存档所有上报记录。
-- `ui_match_results(id, time, self_name, self_color_id, self_part_id, enemy_name, enemy_color_id, enemy_part_id, winner_name, winner_color_id, winner_part_id)`：只存 UiMatch 的对局结果（双方种类名 + 种类 id 对 + 获胜方），不是完整快照。种类 id 是 `Config.CricketParts` 配置索引（体色 + 部位），促织王 `color_id = -1`，记录缺 id 字段时存 -1。`winner_*` 为 NULL 表示胜负未知。索引：`idx_uimr_pair(self_color_id, self_part_id, enemy_color_id, enemy_part_id)`。
+- `ui_match_results(id, time, self_name, self_color_id, self_part_id, enemy_name, enemy_color_id, enemy_part_id, winner_name, winner_color_id, winner_part_id)`：存 UiMatch 与 SimBattle 的对局结果（双方种类名 + 种类 id 对 + 获胜方），不是完整快照。种类 id 是 `Config.CricketParts` 配置索引（体色 + 部位），促织王 `color_id`=王自身 id 1~21 且 `part_id`=0，呆物为 (0,0)，记录缺 id 字段时存 -1。`winner_*` 为 NULL 表示胜负未知。索引：`idx_uimr_pair(self_color_id, self_part_id, enemy_color_id, enemy_part_id)`。
 
 ## Mod 端配置
 

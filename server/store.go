@@ -106,7 +106,8 @@ func idOrMinus1(p *int) int {
 	return *p
 }
 
-// AddRecord 原样存档一条 jsonl 记录；UiMatch 额外解析写入 ui_match_results。
+// AddRecord 原样存档一条 jsonl 记录；UiMatch 与 SimBattle 额外解析写入 ui_match_results。
+// SimBattle（批量模拟）与 UiMatch 战斗机制等价（同一 CricketCombatContext 引擎），字段结构兼容 uiMatchLine。
 func (s *Store) AddRecord(line string) error {
 	var head struct {
 		Kind string `json:"Kind"`
@@ -123,7 +124,7 @@ func (s *Store) AddRecord(line string) error {
 		return err
 	}
 
-	if head.Kind != "UiMatch" {
+	if head.Kind != "UiMatch" && head.Kind != "SimBattle" {
 		return nil
 	}
 	var m uiMatchLine

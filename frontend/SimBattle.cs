@@ -357,7 +357,7 @@ namespace QuquData.Frontend
                 data.Sp = data.MaxSp;
                 data.Hp = data.MaxHp;
             }
-            name = displayData.CalcCricketName();
+            name = CricketCombatKit.GetCricketName(displayData); // 与真实 UiMatch 记录一致：名称带品级 <color> 标签
             return true;
         }
 
@@ -383,7 +383,8 @@ namespace QuquData.Frontend
             data = new CricketCombatData(colorId == 0, core, skill, (short)durability, (short)durability);
             data.Hp = data.MaxHp;
             data.Sp = data.MaxSp;
-            name = CricketCombineHelper.CalcCricketName((colorId, partId));
+            name = CricketCombineHelper.CalcCricketName((colorId, partId))
+                .SetGradeColor((colorId: colorId, partId: partId).CalcCricketGrade()); // 对齐真实记录的品级 <color> 标签
             return true;
         }
 

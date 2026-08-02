@@ -2,7 +2,7 @@
 
 游戏内按 **F8** 打开「促织模拟对战」调试页（ququ-data 前端插件，IMGUI 窗口）。双方出战蛐蛐均可随意指定：**背包真实蛐蛐**（含伤势/灵性加成/当前耐久）或**品种模板**（`Config.CricketParts` 全品种含促织王，满状态，不要求背包里有）。设定次数 N 后分批模拟，**每一场**产生一条 `SimBattle` 记录，产生当下即 HTTP 上报 ququ-server（与 UiMatch 相同的 fire-and-forget 通道，不写本地 jsonl）。
 
-server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`，**不解析进 `ui_match_results`、不计入 `/api/winrate`**（模拟对阵含模板蛐蛐，混入会污染真实胜率）。
+server 端：`SimBattle` 原样存入 `raw_records`，并自 2026-08-02 起与 `UiMatch` 一样**解析进 `ui_match_results`、计入 `/api/winrate`**（批量模拟与真实对战共用同一 `CricketCombatContext` 战斗引擎，品种对阵胜负数据等价；注意模板蛐蛐是满状态假想个体）。改动前上报的存量 `SimBattle` 记录不回填，只进 `raw_records`。
 
 ## 顶层结构
 
@@ -36,7 +36,7 @@ server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| `Name` | string | 蛐蛐显示名。背包蛐蛐为游戏内名字（含玩家改名）；模板蛐蛐为「体色名+部位名」组合名（无品级颜色标签） |
+| `Name` | string | 蛐蛐显示名，带品级 `<color>` 颜色标签（与真实 UiMatch 记录一致，经 `SetGradeColor(品级)` 生成） |
 | `ColorId` | int | 体色 id，`Config.CricketParts` 配置索引；促织王为王自身的 id（1~21），呆物为 0，真色为其自身 id；读取失败为 -1 |
 | `PartId` | int | 部位 id；促织王/真色/呆物为 0；读取失败为 -1 |
 | `Source` | string | 出战来源：`Inventory` = 背包真实蛐蛐，`Template` = 品种模板 |

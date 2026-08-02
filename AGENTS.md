@@ -111,7 +111,7 @@ cd server && go build -o ququ-server.exe . && ./ququ-server.exe
 `cricket_battles.jsonl` 中目前有三种记录（`Kind` 字段区分）。蛐蛐种类的稳定标识是 **`ColorId`（体色）+ `PartId`（部位）**，均为游戏 `Config.CricketParts` 配置索引（普通体色 109~144，部位 1~108；促织王占 `ColorId` 槽位 = 王自身 id 1~21、`PartId` 为 0，呆物 = (0,0)，读取失败才为 -1）；蛐蛐可以改名，所以 `Name` 只是显示名，不能用来标识种类。
 
 - `UiMatch`：带战斗界面的对战，**每一局**一条，含双方蛐蛐名字、ColorId/PartId、Initial/Final 完整快照（品级、耐力/斗性/耐久、气势/角力/牙钳等攻防属性、技能、伤势、战败/战死标记）。字段详见 `docs/UiMatch字段说明.md`——**修改记录字段时必须同步更新该文档**。
-- `SimBattle`：模拟对战调试页（游戏内 F8）跑出的模拟战，**每一场**一条，含 BatchId/BattleIndex/BattleCount、双方名字、ColorId/PartId、Source（Inventory/Template）、入场快照（与 UiMatch 快照同形状）和 Final 结束状态。只存 `raw_records`，不计入胜率。字段详见 `docs/SimBattle字段说明.md`——**修改记录字段时必须同步更新该文档**。
+- `SimBattle`：模拟对战调试页（游戏内 F8）跑出的模拟战，**每一场**一条，含 BatchId/BattleIndex/BattleCount、双方名字、ColorId/PartId、Source（Inventory/Template）、入场快照（与 UiMatch 快照同形状）和 Final 结束状态。与真实对战共用同一战斗引擎，server 同样解析进 `ui_match_results` 计入胜率（2026-08-02 前的存量记录不回填）。字段详见 `docs/SimBattle字段说明.md`——**修改记录字段时必须同步更新该文档**。
 - `EventBattle`：事件脚本模拟战（无界面），含双方初始快照（名字、ColorId/PartId、属性等）、结束时的 Hp/Sp/耐久和 `Result`（0=左胜，1=右胜，其他=不战）。
 - `WagerBattle`：赌注斗蛐蛐整场结算，含胜负、对手 NPC 姓名/Id、太吾方每只蛐蛐的名字、ColorId/PartId 和赛后耐久。
 
