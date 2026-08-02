@@ -15,7 +15,7 @@ server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`
   "BattleCount": 100,
   "ResultText": "SelfWin",
   "Self":  { "Name": "...", "ColorId": 139, "PartId": 42, "Source": "Template", "Snapshot": {...} },
-  "Enemy": { "Name": "...", "ColorId": -1, "PartId": 14, "Source": "Inventory", "Snapshot": {...} },
+  "Enemy": { "Name": "...", "ColorId": 14, "PartId": 0, "Source": "Inventory", "Snapshot": {...} },
   "Final": { "Self": {"Hp": 84, "Sp": 100, "Durability": 12, "IsFail": false}, "Enemy": {...} }
 }
 ```
@@ -37,8 +37,8 @@ server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`
 | 字段 | 类型 | 含义 |
 |---|---|---|
 | `Name` | string | 蛐蛐显示名。背包蛐蛐为游戏内名字（含玩家改名）；模板蛐蛐为「体色名+部位名」组合名（无品级颜色标签） |
-| `ColorId` | int | 体色 id，`Config.CricketParts` 配置索引；促织王为 -1，呆物为 0，真色为其自身 id |
-| `PartId` | int | 部位 id；真色/呆物为 0，促织王为促织王模板 id |
+| `ColorId` | int | 体色 id，`Config.CricketParts` 配置索引；促织王为王自身的 id（1~21），呆物为 0，真色为其自身 id；读取失败为 -1 |
+| `PartId` | int | 部位 id；促织王/真色/呆物为 0；读取失败为 -1 |
 | `Source` | string | 出战来源：`Inventory` = 背包真实蛐蛐，`Template` = 品种模板 |
 | `Snapshot` | object | **本场开始时**的完整状态快照，字段形状与 UiMatch 的 `Initial`/`Final` 完全一致（见 `docs/UiMatch字段说明.md` 的「Initial / Final 状态快照」一节） |
 
@@ -90,8 +90,8 @@ server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`
   },
   "Enemy": {
     "Name": "真三色",
-    "ColorId": -1,
-    "PartId": 14,
+    "ColorId": 14,
+    "PartId": 0,
     "Source": "Template",
     "Snapshot": { "...": "..." }
   },

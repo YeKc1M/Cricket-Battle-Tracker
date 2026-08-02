@@ -42,10 +42,10 @@ namespace QuquData.Frontend
         /// <summary>背包蛐蛐的 ItemKey.Id（UseInventory=true 时有效，-1=未选）。</summary>
         public int InventoryItemId = -1;
 
-        /// <summary>模板体色 id（促织王为 -1，呆物为 0）。</summary>
+        /// <summary>模板体色 id（促织王为王自身的 CricketParts id 1~21，呆物为 0）。</summary>
         public short ColorId = 109;
 
-        /// <summary>模板部位 id（真色/呆物为 0）。</summary>
+        /// <summary>模板部位 id（促织王/真色/呆物为 0）。</summary>
         public short PartId = 1;
 
         public SimCricketSelector Clone()
@@ -61,8 +61,8 @@ namespace QuquData.Frontend
     }
 
     /// <summary>
-    /// 模板品种的体色选项：促织王（-1）、呆物（0）、真色（Type=RealColor）、普通体色（Type=Cyan~White）。
-    /// 部位选项随体色联动：促织王→促织王列表，真色/呆物→无部位，普通体色→部位列表。
+    /// 模板品种的体色选项：促织王（Type=King，占 colorId 槽位、partId=0）、呆物（0）、真色（Type=RealColor）、普通体色（Type=Cyan~White）。
+    /// 部位选项随体色联动：促织王/真色/呆物→无部位，普通体色→部位列表。
     /// </summary>
     internal static class SimSpeciesList
     {
@@ -73,7 +73,6 @@ namespace QuquData.Frontend
         }
 
         public static readonly List<Option> Colors = new List<Option>();
-        public static readonly List<Option> Kings = new List<Option>();
         public static readonly List<Option> Parts = new List<Option>();
         public static readonly List<Option> NoPart = new List<Option>();
 
@@ -101,7 +100,8 @@ namespace QuquData.Frontend
                             Colors.Add(new Option { Id = item.TemplateId, Label = $"真色·{item.Name}" });
                             break;
                         case ECricketPartsType.King:
-                            Kings.Add(new Option { Id = item.TemplateId, Label = item.Name });
+                            // 促织王的品种键是 (王id, 0)：王条目直接占用 colorId 槽位（真实战斗样本已证实）
+                            Colors.Add(new Option { Id = item.TemplateId, Label = $"促织王·{item.Name}" });
                             break;
                         case ECricketPartsType.Parts:
                             Parts.Add(new Option { Id = item.TemplateId, Label = item.Name });
@@ -113,8 +113,7 @@ namespace QuquData.Frontend
                             break;
                     }
                 }
-                Colors.Insert(0, new Option { Id = -1, Label = "促织王" });
-                DebugLog.Log($"[ququ-data] SimBattle species list: colors={Colors.Count}, kings={Kings.Count}, parts={Parts.Count}.");
+                DebugLog.Log($"[ququ-data] SimBattle species list: colors={Colors.Count}, parts={Parts.Count}.");
             }
             catch (Exception ex)
             {
@@ -122,19 +121,30 @@ namespace QuquData.Frontend
             }
         }
 
-        /// <summary>当前体色选中项对应的部位选项列表。</summary>
+        /// <summary>当前体色选中项对应的部位选项列表（促织王/真色/呆物无部位）。</summary>
         public static List<Option> PartsFor(short colorId)
         {
-            if (colorId == -1)
-                return Kings;
             if (colorId <= 0)
                 return NoPart;
-            foreach (Option c in Colors)
+            try
             {
-                if (c.Id == colorId)
-                    return c.Label.StartsWith("真色") ? NoPart : Parts;
+                CricketPartsItem item = CricketParts.Instance[colorId];
+                if (item == null)
+                    return NoPart;
+                switch (item.Type)
+                {
+                    case ECricketPartsType.King:
+                    case ECricketPartsType.Trash:
+                    case ECricketPartsType.RealColor:
+                        return NoPart;
+                    default:
+                        return Parts;
+                }
             }
-            return Parts;
+            catch (Exception)
+            {
+                return NoPart;
+            }
         }
     }
 
@@ -372,7 +382,7 @@ namespace QuquData.Frontend
 
         /// <summary>
         /// 模板耐久：游戏生成促织时 MaxDurability = (品级+1 + 总耐力/20) * 随机65%~135%（ItemDomain Cricket.Initialize），
-        /// 模板取去掉随机因子的基础值。品级规则照抄 Cricket.CalcGrade（体色为负即促织王时按 0 算）。
+        /// 模板取去掉随机因子的基础值。品级规则照抄 Cricket.CalcGrade（促织王/真色 partId=0，即为其自身条目的 Level）。
         /// </summary>
         private static int CalcTemplateDurability(short colorId, short partId, CricketCore core)
         {

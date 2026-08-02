@@ -106,7 +106,7 @@ cd server && go build -o ququ-server.exe . && ./ququ-server.exe
 
 ## 输出数据格式
 
-`cricket_battles.jsonl` 中目前有三种记录（`Kind` 字段区分）。蛐蛐种类的稳定标识是 **`ColorId`（体色）+ `PartId`（部位）**，均为游戏 `Config.CricketParts` 配置索引（体色 109~144，部位/促织王 0~108；促织王/呆物 `ColorId` 为 -1，读取失败为 -1）；蛐蛐可以改名，所以 `Name` 只是显示名，不能用来标识种类。
+`cricket_battles.jsonl` 中目前有三种记录（`Kind` 字段区分）。蛐蛐种类的稳定标识是 **`ColorId`（体色）+ `PartId`（部位）**，均为游戏 `Config.CricketParts` 配置索引（普通体色 109~144，部位 1~108；促织王占 `ColorId` 槽位 = 王自身 id 1~21、`PartId` 为 0，呆物 = (0,0)，读取失败才为 -1）；蛐蛐可以改名，所以 `Name` 只是显示名，不能用来标识种类。
 
 - `UiMatch`：带战斗界面的对战，**每一局**一条，含双方蛐蛐名字、ColorId/PartId、Initial/Final 完整快照（品级、耐力/斗性/耐久、气势/角力/牙钳等攻防属性、技能、伤势、战败/战死标记）。字段详见 `docs/UiMatch字段说明.md`——**修改记录字段时必须同步更新该文档**。
 - `SimBattle`：模拟对战调试页（游戏内 F8）跑出的模拟战，**每一场**一条，含 BatchId/BattleIndex/BattleCount、双方名字、ColorId/PartId、Source（Inventory/Template）、入场快照（与 UiMatch 快照同形状）和 Final 结束状态。只存 `raw_records`，不计入胜率。字段详见 `docs/SimBattle字段说明.md`——**修改记录字段时必须同步更新该文档**。
