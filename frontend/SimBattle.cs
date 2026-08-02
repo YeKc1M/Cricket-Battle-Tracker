@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using Config;
+using FrameWork;
 using Game.Views;
 using Game.Views.Cricket;
 using Game.Views.Cricket.Combat;
@@ -10,6 +11,9 @@ using GameData.Domains.Character;
 using GameData.Domains.Character.Display;
 using GameData.Domains.Item;
 using GameData.Domains.Item.Display;
+using GameData.Domains.Map;
+using GameData.Domains.Taiwu;
+using GameData.Domains.Taiwu.Display;
 using GameData.Serializer;
 using GameData.Utilities;
 using HarmonyLib;
@@ -172,6 +176,25 @@ namespace QuquData.Frontend
         private static readonly SimRandomBridge _bridge = new SimRandomBridge();
 
         public static IReadOnlyList<KeyValuePair<int, ItemDisplayData>> InventoryList => _inventoryList;
+
+        /// <summary>取缓存的背包蛐蛐 CricketData（伤势/灵性），供演示会话合并进 Board。</summary>
+        public static bool TryGetCachedCricketData(int itemId, out CricketData data)
+        {
+            data = null;
+            return _allCricketData != null && _allCricketData.TryGetValue(itemId, out data);
+        }
+
+        /// <summary>背包蛐蛐缓存是否已加载完成（演示会话的前置条件）。</summary>
+        public static bool InventoryReady => !InventoryLoading && _allowCrickets != null;
+
+        /// <summary>取缓存的背包蛐蛐（物品显示数据 + 伤势/灵性映射），供演示会话本地构造太吾显示数据。</summary>
+        public static bool TryGetCachedInventory(out Dictionary<int, ItemDisplayData> allowCrickets,
+            out Dictionary<int, CricketData> allCricketData)
+        {
+            allowCrickets = _allowCrickets;
+            allCricketData = _allCricketData;
+            return _allowCrickets != null;
+        }
 
         // 第二段异步（批量拉 CricketData）暂存的物品键，与回调返回的 List<CricketData> 按下标一一对应
         private static List<ItemKey> _pendingCricketKeys;
@@ -540,6 +563,397 @@ namespace QuquData.Frontend
     }
 
     /// <summary>
+    /// 「观看对战动画」演示会话：用游戏原版斗蛐蛐战斗界面（三局两胜）演出窗口选定的对阵。
+    /// 双方蛐蛐各伪造 3 只 ItemDisplayData（fakeId 从 1e9 自增，后端不存在：
+    /// AddCricketInjury/SetCricketRecord/GetCricketData 对不存在 id 全部静默 no-op，绝不使用真实物品 id）。
+    /// 两个必踩的坑：
+    /// 1) 存档预设会在数据就绪后覆盖 Board.SelfCrickets——必须等 AllowSelectCricket==true 后再注入；
+    /// 2) 原版 RequestData 里的 GetCricketCombatTaiwuDisplayData 后端调用必须完全跳过：传伪造 id 会让
+    ///    后端把 null CricketData Add 进字典、序列化响应时 NRE；传空列表更糟——空 List 经 RawDataPool
+    ///    序列化往返在后端变 null，方法内 foreach 直接 NRE。两条路都崩 GameData.exe，故演示期间由
+    ///    SimViewTaiwuDisplayDataPatch 跳过该调用，本地用背包缓存构造太吾显示数据喂入（FeedTaiwuDisplayData）。
+    /// Active 期间：UiMatch 录制补丁跳过上报（防伪造对战污染 server 真实数据）、
+    /// DoSettlement 补丁跳过原版结算（伪造 id 会让后端 SettlementCricketWager NRE/转移赌注）。
+    /// </summary>
+    internal static class SimViewSession
+    {
+        /// <summary>演示会话标记：所有补丁守卫都查它，真实游玩完全不受影响。</summary>
+        public static bool Active;
+
+        /// <summary>演示结束后的结果文本（写回窗口结果显示区），null=无。</summary>
+        public static string ResultText;
+
+        /// <summary>会话状态/错误提示（窗口显示）。</summary>
+        public static string StatusText = "";
+
+        private const int FirstFakeId = 1000000000;
+        private static int _nextFakeId = FirstFakeId;
+
+        private static bool _requestingNpc;
+        private static bool _injected;
+        private static bool _cricketDataReady;
+        private static DateTime _npcRequestUtc;
+        private static ItemDisplayData[] _selfFakes;
+        private static ItemDisplayData[] _enemyFakes;
+        // 背包来源蛐蛐的真实 CricketData（伤势/灵性），Inject 时按伪造 id 合并进 Board.AllCricketData
+        private static CricketData _selfCricketData;
+        private static CricketData _enemyCricketData;
+
+        /// <summary>校验选择并启动演示会话（先异步找演示对手 NPC，找到才打开战斗界面）。</summary>
+        public static bool Start(SimCricketSelector self, SimCricketSelector enemy)
+        {
+            StatusText = "";
+            ResultText = null;
+            if (Active)
+            {
+                StatusText = "演示进行中";
+                return false;
+            }
+            if (!SimBattleRunner.TryBuildCombatData(self, out CricketCombatData selfData, out _,
+                    out short selfColor, out short selfPart, out string err1))
+            {
+                StatusText = "我方：" + err1;
+                return false;
+            }
+            if (!SimBattleRunner.TryBuildCombatData(enemy, out CricketCombatData enemyData, out _,
+                    out short enemyColor, out short enemyPart, out string err2))
+            {
+                StatusText = "对方：" + err2;
+                return false;
+            }
+            try
+            {
+                if (UIManager.Instance.IsElementActive(UIElement.CricketCombat))
+                {
+                    StatusText = "战斗界面已打开，无法演示";
+                    return false;
+                }
+                int taiwuCharId = SingletonObject.getInstance<BasicGameData>().TaiwuCharId;
+                MapBlockData block = taiwuCharId >= 0
+                    ? SingletonObject.getInstance<WorldMapModel>().CurrentBlockData
+                    : null;
+                if (block == null)
+                {
+                    StatusText = "请先载入存档";
+                    return false;
+                }
+                // 演示期间 GetCricketCombatTaiwuDisplayData 被补丁跳过，太吾显示数据全靠本地背包缓存构造
+                if (!SimBattleRunner.InventoryReady)
+                {
+                    StatusText = SimBattleRunner.InventoryLoading ? "背包蛐蛐加载中，请稍候再试" : "请先在模拟页刷新背包蛐蛐";
+                    return false;
+                }
+                // 同一对阵各复制 3 只，打三局两胜
+                _selfFakes = new[]
+                {
+                    MakeFakeCricket(selfColor, selfPart, selfData),
+                    MakeFakeCricket(selfColor, selfPart, selfData),
+                    MakeFakeCricket(selfColor, selfPart, selfData),
+                };
+                _enemyFakes = new[]
+                {
+                    MakeFakeCricket(enemyColor, enemyPart, enemyData),
+                    MakeFakeCricket(enemyColor, enemyPart, enemyData),
+                    MakeFakeCricket(enemyColor, enemyPart, enemyData),
+                };
+                // 背包来源的蛐蛐带上真实 CricketData（伤势/灵性），Inject 时按伪造 id 合并进 Board
+                _selfCricketData = null;
+                _enemyCricketData = null;
+                if (self.UseInventory)
+                    SimBattleRunner.TryGetCachedCricketData(self.InventoryItemId, out _selfCricketData);
+                if (enemy.UseInventory)
+                    SimBattleRunner.TryGetCachedCricketData(enemy.InventoryItemId, out _enemyCricketData);
+                Active = true;
+                _injected = false;
+                _cricketDataReady = false;
+                _requestingNpc = true;
+                _npcRequestUtc = DateTime.UtcNow;
+                StatusText = "正在寻找演示对手…";
+                MapDomainMethod.AsyncCall.RequestMapBlockCharacterList(null, block, OnMapCharacters);
+                DebugLog.Log("[ququ-data] SimView session started, requesting map characters.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Reset();
+                StatusText = "演示打开失败";
+                DebugLog.Log($"[ququ-data] SimView start FAILED: {ex}");
+                return false;
+            }
+        }
+
+        /// <summary>伪造一只蛐蛐：Key 用后端不存在的 fakeId，种类/耐久从选择来源复制。</summary>
+        private static ItemDisplayData MakeFakeCricket(short colorId, short partId, CricketCombatData data)
+        {
+            return new ItemDisplayData
+            {
+                Key = new ItemKey(11, 0, CalcCricketItemTemplateId(colorId, partId), _nextFakeId++),
+                SpecialArg = (colorId << 16) | (partId & 0xFFFF),
+                Durability = (short)data.Durability,
+                MaxDurability = (short)data.MaxDurability,
+                CricketData = new CricketData { NameId = -1 },
+            };
+        }
+
+        /// <summary>促织物品模板 id = 品级 0~8（照抄 Cricket.CalcGrade/Initialize 的规则）。</summary>
+        private static short CalcCricketItemTemplateId(short colorId, short partId)
+        {
+            int grade = 0;
+            if (colorId >= 0)
+            {
+                grade = CricketParts.Instance[colorId]?.Level ?? 0;
+                if (partId > 0)
+                    grade = Math.Max(CricketParts.Instance[partId]?.Level ?? 0, grade);
+            }
+            return (short)grade;
+        }
+
+        /// <summary>地图角色列表回调：取第一个非太吾的存活 NPC 做演示对手（气泡台词/头像需要真实角色数据）。</summary>
+        private static void OnMapCharacters(int offset, RawDataPool pool)
+        {
+            try
+            {
+                MapBlockCharacterList list = null;
+                Serializer.Deserialize(pool, offset, ref list);
+                int taiwuCharId = SingletonObject.getInstance<BasicGameData>().TaiwuCharId;
+                int npcId = PickNpc(list?.NormalCharacters, taiwuCharId);
+                if (npcId < 0)
+                    npcId = PickNpc(list?.SpecialCharacters, taiwuCharId);
+                if (npcId < 0)
+                {
+                    Reset();
+                    StatusText = "附近没有可用 NPC 做演示对手";
+                    DebugLog.Log("[ququ-data] SimView aborted: no npc on current map block.");
+                    return;
+                }
+                OpenCombatUi(npcId);
+            }
+            catch (Exception ex)
+            {
+                Reset();
+                StatusText = "寻找演示对手失败";
+                DebugLog.Log($"[ququ-data] SimView pick npc FAILED: {ex}");
+            }
+        }
+
+        private static int PickNpc(List<CharacterDisplayData> chars, int taiwuCharId)
+        {
+            if (chars != null)
+            {
+                foreach (CharacterDisplayData c in chars)
+                {
+                    if (c != null && c.CharacterId != taiwuCharId)
+                        return c.CharacterId;
+                }
+            }
+            return -1;
+        }
+
+        private static void OpenCombatUi(int enemyCharId)
+        {
+            _requestingNpc = false;
+            var enemyWager = new CricketWagerData
+            {
+                Wager = Wager.Invalid,
+                Crickets = new List<ItemDisplayData>(_enemyFakes),
+                MinWagerValue = 0,
+                PreRandomizedShowCricketIndex = byte.MaxValue, // 三只敌方蛐蛐全部可见
+            };
+            ArgumentBox args = EasyPool.Get<ArgumentBox>();
+            args.Set("EnemyId", enemyCharId);
+            args.Set("SelfWager", Wager.Invalid);
+            args.Set("EnemyWagerData", enemyWager);
+            UIElement.CricketCombat.SetOnInitArgs(args);
+            UIManager.Instance.ShowUI(UIElement.CricketCombat);
+            StatusText = "演示中…（三局两胜）";
+            DebugLog.Log($"[ququ-data] SimView combat ui opened, enemyChar={enemyCharId}.");
+        }
+
+        /// <summary>窗口每帧轮询：数据就绪后一次性注入伪造蛐蛐并自动开始战斗；处理超时与意外关闭。</summary>
+        public static void Tick()
+        {
+            if (!Active)
+                return;
+            try
+            {
+                if (_requestingNpc)
+                {
+                    if ((DateTime.UtcNow - _npcRequestUtc).TotalSeconds > 10)
+                    {
+                        Reset();
+                        StatusText = "寻找演示对手超时（后端无响应）";
+                    }
+                    return;
+                }
+                if (!UIManager.Instance.IsElementActive(UIElement.CricketCombat))
+                {
+                    // 界面被意外关闭（用户强退等）：直接结束会话
+                    Reset();
+                    StatusText = "演示已中断";
+                    return;
+                }
+                if (_injected)
+                    return;
+                CricketCombatBlackBoard board = CricketCombatKit.Board;
+                if (board == null || !board.AllowSelectCricket)
+                    return; // 存档预设还没回写完（它会覆盖 SelfCrickets，必须等它）
+                if (!_cricketDataReady)
+                    return; // 太吾显示数据还没喂入（FeedTaiwuDisplayData 置位）
+                Inject(board);
+            }
+            catch (Exception ex)
+            {
+                Reset();
+                StatusText = "演示中断";
+                DebugLog.Log($"[ququ-data] SimView tick FAILED: {ex}");
+            }
+        }
+
+        /// <summary>FeedTaiwuDisplayData 调用：标记太吾显示数据已就绪。</summary>
+        public static void MarkCricketDataReady()
+        {
+            _cricketDataReady = true;
+        }
+
+        /// <summary>
+        /// GetCricketCombatTaiwuDisplayData 补丁调用（在原 RequestData 流程内、Board._handler 已赋值）：
+        /// 不发后端，用背包缓存 + 伪造蛐蛐本地构造太吾显示数据喂给 Board，再走原版的数据就绪流程
+        /// （照 HandlerGetCricketData 的顺序：赋 _taiwuDisplayData → 刷新预设状态 → 发 CricketDataReady 事件）。
+        /// </summary>
+        public static void FeedTaiwuDisplayData()
+        {
+            CricketCombatBlackBoard board = CricketCombatKit.Board;
+            if (board == null)
+                throw new InvalidOperationException("战斗 Board 未就绪");
+            var displayData = new CricketCombatTaiwuDisplayData();
+            if (SimBattleRunner.TryGetCachedInventory(out Dictionary<int, ItemDisplayData> allowCrickets,
+                    out Dictionary<int, CricketData> cricketDataMap))
+            {
+                foreach (KeyValuePair<int, ItemDisplayData> kv in allowCrickets)
+                    displayData.TaiwuAllowCrickets[kv.Key] = kv.Value;
+                if (cricketDataMap != null)
+                {
+                    foreach (KeyValuePair<int, CricketData> kv in cricketDataMap)
+                        displayData.AllCricketData[kv.Key] = kv.Value;
+                }
+            }
+            // 演示双方伪造蛐蛐按 fakeId 并入（背包来源带真实伤势/灵性）；
+            // 模板来源不并入——CricketCombatDisplayData ctor 用 TryGetValue 容错缺 key，
+            // 但绝不能塞 null value（ctor 里 value.SpiritAddProperties 会 NRE）
+            MergeCricketData(displayData.AllCricketData, _selfFakes, _selfCricketData);
+            MergeCricketData(displayData.AllCricketData, _enemyFakes, _enemyCricketData);
+            var boardTrav = Traverse.Create(board);
+            boardTrav.Field("_taiwuDisplayData").SetValue(displayData);
+            boardTrav.Method("RefreshTaiwuAllowCricketPresetState").GetValue();
+            boardTrav.Field("_handler").GetValue<ICricketCombatHandler>()
+                ?.OnEvent(ECricketCombatGlobalEventType.CricketDataReady);
+            MarkCricketDataReady();
+        }
+
+        /// <summary>数据就绪后：注入我方 3 只伪造蛐蛐，自动开始战斗（伪造蛐蛐的 CricketData 已在喂入时并入 Board）。</summary>
+        private static void Inject(CricketCombatBlackBoard board)
+        {
+            board.SelfCrickets.Clear();
+            foreach (ItemDisplayData fake in _selfFakes)
+                board.SelfCrickets.Add(fake);
+            ViewCricketCombat view = UnityEngine.Object.FindObjectOfType<ViewCricketCombat>();
+            if (view == null)
+                throw new InvalidOperationException("找不到战斗界面实例");
+            ((ICricketCombatHandler)view).OnEvent(ECricketCombatGlobalEventType.SelfCricketChanged, null);
+            Traverse.Create(view).Method("OnClickStartCombat").GetValue();
+            _injected = true;
+            DebugLog.Log("[ququ-data] SimView crickets injected, combat started.");
+        }
+
+        private static void MergeCricketData(Dictionary<int, CricketData> allData,
+            ItemDisplayData[] fakes, CricketData data)
+        {
+            if (data == null || fakes == null)
+                return;
+            foreach (ItemDisplayData fake in fakes)
+                allData[fake.Key.Id] = data;
+        }
+
+        /// <summary>DoSettlement 补丁调用：读三局两胜结果写回窗口，关战斗界面，结束会话。</summary>
+        public static void OnSettlement(bool win)
+        {
+            try
+            {
+                CricketCombatBlackBoard board = CricketCombatKit.Board;
+                int wins = board?.MatchWinCount ?? 0;
+                int loses = board?.MatchLoseCount ?? 0;
+                ResultText = $"动画演示结果：我方 {wins}:{loses}" + (win ? "（胜）" : "（负）");
+                UIManager.Instance.HideUI(UIElement.CricketCombat);
+                DebugLog.Log($"[ququ-data] SimView session finished: {ResultText}");
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] SimView settlement FAILED: {ex}");
+            }
+            finally
+            {
+                Reset();
+            }
+        }
+
+        private static void Reset()
+        {
+            Active = false;
+            _requestingNpc = false;
+            _injected = false;
+            _cricketDataReady = false;
+            _selfFakes = null;
+            _enemyFakes = null;
+            _selfCricketData = null;
+            _enemyCricketData = null;
+        }
+    }
+
+    /// <summary>演示会话的三局两胜结算：跳过原版结算（伪造 id 会让后端 NRE/转移赌注），自行收尾。</summary>
+    [HarmonyPatch(typeof(ViewCricketCombat), nameof(ViewCricketCombat.DoSettlement))]
+    internal static class SimViewDoSettlementPatch
+    {
+        private static bool Prefix(bool win)
+        {
+            if (!SimViewSession.Active)
+                return true;
+            try
+            {
+                SimViewSession.OnSettlement(win);
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] SimView DoSettlement prefix FAILED: {ex}");
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 演示会话：完全跳过 GetCricketCombatTaiwuDisplayData 的后端调用，改由前端本地造数据喂入。
+    /// 伪造敌方 id 会让后端把 null CricketData 塞进字典、序列化响应时 NRE；空列表经 RawDataPool
+    /// 往返在后端变 null、方法内 foreach 又 NRE——两条路都崩 GameData.exe，只能不发后端。
+    /// </summary>
+    [HarmonyPatch(typeof(TaiwuDomainMethod.AsyncCall), nameof(TaiwuDomainMethod.AsyncCall.GetCricketCombatTaiwuDisplayData))]
+    internal static class SimViewTaiwuDisplayDataPatch
+    {
+        private static bool Prefix()
+        {
+            if (!SimViewSession.Active)
+                return true;
+            try
+            {
+                SimViewSession.FeedTaiwuDisplayData();
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] SimView feed taiwu display data FAILED: {ex}");
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 模拟对战窗口（IMGUI）：F8 开关。两个出战选择区（背包/品种模板）+ 次数输入 + 开始/取消 + 进度统计。
     /// 宿主 GameObject 由主菜单初始化补丁一次性创建并 DontDestroyOnLoad。
     /// </summary>
@@ -577,6 +991,7 @@ namespace QuquData.Frontend
                 if (SimBattleRunner.Running)
                     SimBattleRunner.RunBatch(BatchPerFrame);
                 SimBattleRunner.CheckInventoryTimeout();
+                SimViewSession.Tick();
             }
             catch (Exception)
             {
@@ -632,6 +1047,14 @@ namespace QuquData.Frontend
             }
             if (GUILayout.Button("刷新背包", GUILayout.Width(90f)))
                 SimBattleRunner.RefreshInventory();
+            if (SimViewSession.Active)
+            {
+                GUILayout.Label(SimViewSession.StatusText);
+            }
+            else if (GUILayout.Button("观看对战动画", GUILayout.Width(100f)))
+            {
+                TryStartView();
+            }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
 
@@ -645,7 +1068,25 @@ namespace QuquData.Frontend
                 GUILayout.Label($"{state} {SimBattleRunner.Done}/{SimBattleRunner.Total}　" +
                     $"我方胜 {SimBattleRunner.SelfWins}（{rate:F1}%）　最近一场：{SimBattleRunner.LastResult}");
             }
+            // 演示会话状态与结果
+            if (!SimViewSession.Active && SimViewSession.StatusText.Length > 0)
+                GUILayout.Label("<color=#FF6F6F>" + SimViewSession.StatusText + "</color>");
+            if (SimViewSession.ResultText != null)
+                GUILayout.Label(SimViewSession.ResultText);
             GUI.DragWindow();
+        }
+
+        /// <summary>观看对战动画：校验双方选择有效后启动演示会话（原版界面三局两胜演出）。</summary>
+        private void TryStartView()
+        {
+            try
+            {
+                SimViewSession.Start(_selfSel, _enemySel);
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] SimView start FAILED: {ex}");
+            }
         }
 
         private void TryStart()

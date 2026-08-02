@@ -19,10 +19,12 @@ Mod 由两个独立的 C# 插件组成，分别针对游戏的后端和前端架
   - 补丁点（`frontend/FrontendPlugin.cs`）：
     - `CricketCombatContext.Simulate`（prefix/postfix）：每场三局两胜中的**每一局**前后各取一次双方完整状态快照。
     - `CricketCombatBlackBoard.StartCombat`（postfix）：拿双方名字、种类 id（`GetCricketItem` 返回的 `ItemDisplayData.CricketColorId/CricketPartId`）和 Self/Enemy 归属（按 `RuntimeId` 核对左右归属），合并成一条 `Kind = "UiMatch"` 记录。
+    - 以上三个补丁在「观看对战动画」演示会话（`SimViewSession.Active`）期间直接跳过，防止伪造对战以 UiMatch 污染 server 真实数据。
   - 选将界面胜率显示（`frontend/WinrateDisplay.cs`）：斗蛐蛐点促织罐打开"促织选择"窗口时，在每只背包蛐蛐名字后追加它对当前罐子对应敌方蛐蛐（`CricketCombatKit.Board.EnemyCrickets[jarIndex]`，0=先锋/1=大将/2=主帅）的历史胜率，格式 `62%(8)`（胜率 + 总场次；无记录显示"无数据"），数据来自 ququ-server 的 `GET /api/winrate`（种类 id 对，异步查询带缓存，结果缓存 60 秒过期后重新查询，避免新数据不刷新；同时进行的 HTTP 请求并发上限 10，多出的排队）。补丁点：
     - `ViewCricketCombat.OnClickJar` / `HideSelectItemPanel`（均 private，postfix）：维护当前选择的罐子序号 `WinrateContext.CurrentJarIndex`；`OnClickJar` 时并发预取所有可选蛐蛐（`Board.TaiwuAllowCrickets`，与面板数据源一致）对当前敌方蛐蛐的胜率。
     - `CricketCombatSelectableCardItem.Set`（卡片/简略模式格子）与 `CricketCombatSelectItemCell.SetData`（列表/详细模式格子）postfix：给格子挂 `WinrateBadge` 组件，反射读 `RowItemMain.textName` 取原名，用 `RowItemMain.SetName(原名 + 胜率)` 追加显示。
   - 模拟对战调试页（`frontend/SimBattle.cs`）：游戏内按 **F8** 开关 IMGUI 窗口，双方出战蛐蛐均可指定为背包真实蛐蛐或品种模板（遍历 `Config.CricketParts.Instance`，呆物/真色/促织王/体色×部位，满状态），设次数 N 后分帧批量模拟（窗口 `Update()` 每帧最多 50 场），每场重新构造双方 `CricketCombatData` 和 `new CricketCombatContext(l, r, false, SimRandomBridge)` 跑 `Simulate()`，产出一条 `Kind = "SimBattle"` 记录经 `Uploader.Upload` 上报（字段见 `docs/SimBattle字段说明.md`）。背包蛐蛐取数走角色菜单同款两步异步：`CharacterDomainMethod.AsyncCall.GetCharacterItemsDisplayData`（背包物品，滤 `RealKey.ItemType == 11`）→ `ItemDomainMethod.AsyncCall.GetCricketDataList`（批量伤势/灵性，与请求 keys 按下标对应）；**不能调** `TaiwuDomainMethod.AsyncCall.GetCricketCombatTaiwuDisplayData`——其后端实现直接访问 `_taiwuChar.GetInventory()`，未载入存档时 `_taiwuChar` 为 null 会把 GameData.exe 崩掉（该路径只在斗蛐蛐界面内由 `CricketCombatBlackBoard.RequestData` 调用）。背包加载有 10 秒超时（后端断开时回调永不返回），未载入存档时显示提示。构造战斗数据照抄 `CricketCombatDisplayData` ctor 的做法（不能直接 new 它，内部依赖战斗中的 `CricketCombatKit.Board` 会 NRE）；模板耐久按游戏生成公式基础值 `品级+1+总耐力/20`。窗口宿主由 `ViewMainMenu.OnInit` postfix 一次性创建（`new GameObject("QuquSimBattle")` + `DontDestroyOnLoad`）。
+  - 「观看对战动画」（同文件 `SimViewSession` + `SimViewDoSettlementPatch`/`SimViewTaiwuDisplayDataPatch`）：用原版斗蛐蛐界面把窗口选定的对阵按三局两胜演出——双方各伪造 3 只 `ItemDisplayData`（fakeId 从 1e9 自增，后端不存在，写操作全部 no-op）；**`GetCricketCombatTaiwuDisplayData` 后端调用必须整体跳过**（传 fakeId → 后端 `Add(id, null)` 序列化 NRE；传空表 → 空 List 经 RawDataPool 往返在后端变 null、方法内 foreach NRE，两条路都崩 GameData.exe），故补丁 prefix return false，由 `FeedTaiwuDisplayData` 用背包缓存本地构造 `CricketCombatTaiwuDisplayData` 喂给 `Board._taiwuDisplayData`（前置条件：背包缓存已加载，Start 里有校验）并照原 `HandlerGetCricketData` 顺序刷新预设、发 `CricketDataReady` 事件；敌方 NPC 取当前地图格第一个非太吾角色（`MapDomainMethod.AsyncCall.RequestMapBlockCharacterList`），等 `Board.AllowSelectCricket==true`（存档预设回写完）且数据就绪标记置位后再注入（背包来源蛐蛐的真实 `CricketData` 伤势/灵性已随喂入并入）并反射调 `OnClickStartCombat`；`Active` 期间 UiMatch 录制补丁跳过上报（防伪造对战污染 server）、`DoSettlement` 补丁跳过原版结算（伪造 id 会让后端 NRE/转移赌注）改为 `HideUI` 收尾，比分从 `Board.MatchWinCount` 读回窗口显示，不产生任何上报。
   - 因为 `netstandard2.1` 没有 `System.Text.Json`，前端用手写的 `StringBuilder` JSON 序列化（`AppendSnapshot`/`AppendJsonString`），字段 `"Hp":"137/220"` 这类 `"当前/上限"` 是字符串字面量；胜率响应里的 `winRate` 也是手写解析。
   - 日志路径从前端程序集目录向上最多 5 级查找 `Mod/ququ-data` 目录。
 
@@ -49,7 +51,7 @@ frontend/
   FrontendPlugin.cs       前端插件入口 + UiMatch 记录逻辑
   Uploader.cs             前端 UiMatch 实时上报 ququ-server（手写 JSON 请求体）；ServerUrl 属性供胜率查询复用
   WinrateDisplay.cs       选将界面胜率显示（WinrateQuerier 查询缓存 / WinrateContext 罐子上下文 / WinrateBadge 格子组件 + 4 个补丁类）
-  SimBattle.cs            模拟对战调试页（SimRandomBridge 独立随机桥 / SimCricketSelector 槽位选择 / SimSpeciesList 品种清单 / SimBattleRunner 批量模拟与上报 / SimBattleWindow IMGUI 窗口 F8 开关 + ViewMainMenu.OnInit 宿主补丁）
+  SimBattle.cs            模拟对战调试页（SimRandomBridge 独立随机桥 / SimCricketSelector 槽位选择 / SimSpeciesList 品种清单 / SimBattleRunner 批量模拟与上报 / SimViewSession 原版界面三局两胜演示 / SimBattleWindow IMGUI 窗口 F8 开关 + ViewMainMenu.OnInit 宿主补丁与 DoSettlement 结算补丁）
   DebugLog.cs             前端调试日志，追加写 Mod/ququ-data/frontend_debug.log（排查用，任何失败静默）
 server/
   main.go / store.go / handlers.go  ququ-server（Go + Gin + SQLite，详见 server/README.md）
