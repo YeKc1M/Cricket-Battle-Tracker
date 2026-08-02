@@ -334,33 +334,27 @@ namespace QuquData.Frontend
         }
     }
 
-    /// <summary>战斗模拟前：双方蛐蛐的初始状态。演示会话（观看对战动画）期间跳过，防伪造对战污染上报数据。</summary>
+    /// <summary>战斗模拟前：双方蛐蛐的初始状态。</summary>
     [HarmonyPatch(typeof(CricketCombatContext), nameof(CricketCombatContext.Simulate))]
     internal static class CricketSimulatePatch
     {
         private static void Prefix(CricketCombatContext __instance)
         {
-            if (SimViewSession.Active)
-                return;
             CricketMatchRecorder.OnSimulatePrefix(__instance);
         }
 
         private static void Postfix(CricketCombatContext __instance)
         {
-            if (SimViewSession.Active)
-                return;
             CricketMatchRecorder.OnSimulatePostfix(__instance);
         }
     }
 
-    /// <summary>每一局开始时（模拟刚跑完）：把双方名字、归属和快照合并成一条记录。演示会话期间跳过。</summary>
+    /// <summary>每一局开始时（模拟刚跑完）：把双方名字、归属和快照合并成一条记录。</summary>
     [HarmonyPatch(typeof(CricketCombatBlackBoard), nameof(CricketCombatBlackBoard.StartCombat))]
     internal static class CricketStartCombatPatch
     {
         private static void Postfix(CricketCombatBlackBoard __instance)
         {
-            if (SimViewSession.Active)
-                return;
             CricketMatchRecorder.OnStartCombatPostfix(__instance);
         }
     }

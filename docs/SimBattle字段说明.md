@@ -55,7 +55,7 @@ server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`
 | `Durability` | int | 结束时耐久（≤0 战死） |
 | `IsFail` | bool | 是否战败（三条资源任一耗尽） |
 
-## 观看对战动画（不上报）
+## 观看对战动画（按 UiMatch 上报）
 
 窗口「观看对战动画」按钮用**游戏原版斗蛐蛐战斗界面**把当前选定的对阵按三局两胜完整演出（同一对阵各复制 3 只），与后台批量模拟是同一个战斗引擎，但用游戏自己的随机源、动画与界面。实现要点（`frontend/SimBattle.cs` 的 `SimViewSession`）：
 
@@ -64,8 +64,9 @@ server 端零改动：`SimBattle` 作为未知 `Kind` 原样存入 `raw_records`
 - **坑（两条路都崩 GameData.exe，后端调用必须完全跳过）**：原版 `CricketCombatBlackBoard.RequestData` 会调后端 `GetCricketCombatTaiwuDisplayData` 预取——①传伪造 id：后端 enemy 循环 `AllCricketData.Add(enemyCricket.Id, GetCricketData(id))` 对不存在的 fakeId 查出 null 仍 Add，序列化响应时 `Dictionary<int,CricketData>` 含 null value 直接 NRE；②传空列表：**空 `List<ItemKey>` 经 RawDataPool 序列化往返在后端变成 null**（`SerializationHelper` 反序列化 List 时 count==0 走 `list?.Clear(); return` 分支），方法内 `foreach` 直接 NRE。规避：`SimViewTaiwuDisplayDataPatch` 在 `SimViewSession.Active` 时 prefix return false 跳过该后端调用，由 `FeedTaiwuDisplayData` 本地构造 `CricketCombatTaiwuDisplayData`（背包缓存的 `TaiwuAllowCrickets`/`AllCricketData` + 伪造蛐蛐按 fakeId 并入真实 CricketData）赋给 `Board._taiwuDisplayData`，再照原 `HandlerGetCricketData` 顺序刷新预设状态、发 `CricketDataReady` 事件。
 - **通用坑：任何收 List 参数的 DomainMethod.AsyncCall 都不能传空表**（空表到后端变 null）。本 Mod 相关调用已排查：拉背包的 `GetCricketDataList` 有 keys.Count==0 守卫；演示的 `GetCricketCombatTaiwuDisplayData` 整体跳过。
 - 注意 `CricketCombatDisplayData` ctor 对 `AllCricketData` 缺 key 容错（TryGetValue），但**不能塞 null value**（`value.SpiritAddProperties` 会 NRE）——模板来源的伪造蛐蛐不并入字典，背包来源的并入真实 `CricketData`（伤势/灵性，与真实战斗表现一致）。
-- 演示**不产生任何上报记录**：`SimViewSession.Active` 期间 UiMatch 录制补丁（Simulate/StartCombat）跳过；`ViewCricketCombat.DoSettlement` 被补丁替换为自行关界面（伪造 id 走原版结算会让后端 `SettlementCricketWager` NRE 并转移赌注）。
-- 结果（三局两胜比分）显示在窗口结果区，不写入 jsonl、不上报 server、不影响真实胜率统计。
+- **演示按 UiMatch 正常上报**：演示与真实对战同引擎（`CricketCombatContext.Simulate`）、同 Unity 全局随机源、enableLog:true，每局（2~3 局）产出一条标准 `Kind="UiMatch"` 记录，与真实对战同构，同样入 server `ui_match_results` 参与胜率统计（录制补丁曾按 `SimViewSession.Active` 跳过，已移除；录制路径已审查全部为前端本地取数，伪造数据下安全）。
+- `ViewCricketCombat.DoSettlement` 仍被补丁替换为自行关界面（伪造 id 走原版结算会让后端 `SettlementCricketWager` NRE 并转移赌注）——**拦截的只有后端结算，上报不受影响**。
+- 三局两胜比分同时显示在窗口结果区；记录不产生 `WagerBattle` 结算记录（无押注）。
 
 ## 模拟语义与数据构造
 

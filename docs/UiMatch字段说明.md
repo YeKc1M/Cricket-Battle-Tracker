@@ -2,6 +2,8 @@
 
 每场押注斗蛐蛐（以及促织大会等使用战斗界面的对战）按三局两胜进行，**每一局**产生一条 `UiMatch` 记录，追加写入 `Mod/ququ-data/cricket_battles.jsonl`，一行一条 JSON。
 
+模拟对战窗口的「观看对战动画」演示（`SimViewSession`）走同一个原版战斗界面与 `Simulate()` 引擎，其每一局（三局两胜 2~3 局）也产出**结构与字段完全相同**的 `UiMatch` 记录，同样经 Uploader 上报、解析入 server `ui_match_results` 参与胜率统计——演示结果即该品种对阵的真实战斗数据，不与真实对战区分（双方各复制 3 份、对手 NPC 随机、无押注，故不产生 `WagerBattle` 结算记录）。
+
 ## 顶层结构
 
 ```json

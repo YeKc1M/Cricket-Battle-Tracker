@@ -572,7 +572,7 @@ namespace QuquData.Frontend
     ///    后端把 null CricketData Add 进字典、序列化响应时 NRE；传空列表更糟——空 List 经 RawDataPool
     ///    序列化往返在后端变 null，方法内 foreach 直接 NRE。两条路都崩 GameData.exe，故演示期间由
     ///    SimViewTaiwuDisplayDataPatch 跳过该调用，本地用背包缓存构造太吾显示数据喂入（FeedTaiwuDisplayData）。
-    /// Active 期间：UiMatch 录制补丁跳过上报（防伪造对战污染 server 真实数据）、
+    /// Active 期间：UiMatch 录制补丁照常工作（演示与真实对战同引擎同随机源，每局产出标准 UiMatch 记录上报）、
     /// DoSettlement 补丁跳过原版结算（伪造 id 会让后端 SettlementCricketWager NRE/转移赌注）。
     /// </summary>
     internal static class SimViewSession
