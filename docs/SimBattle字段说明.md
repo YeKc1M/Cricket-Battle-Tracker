@@ -1,6 +1,6 @@
 # SimBattle 记录字段说明
 
-游戏内按 **F8** 打开「促织模拟对战」调试页（ququ-data 前端插件，IMGUI 窗口）。双方出战蛐蛐均可随意指定：**背包真实蛐蛐**（含伤势/灵性加成/当前耐久）或**品种模板**（`Config.CricketParts` 全品种含促织王，满状态，不要求背包里有）。设定次数 N 后分批模拟，**每一场**产生一条 `SimBattle` 记录，产生当下即 HTTP 上报 ququ-server（与 UiMatch 相同的 fire-and-forget 通道，不写本地 jsonl）。
+游戏内按 **F11** 打开「促织模拟对战」调试页（ququ-data 前端插件，IMGUI 窗口）。双方出战蛐蛐均可随意指定：**背包真实蛐蛐**（含伤势/灵性加成/当前耐久）或**品种模板**（`Config.CricketParts` 全品种含促织王，满状态，不要求背包里有）。设定次数 N 后分批模拟，**每一场**产生一条 `SimBattle` 记录，产生当下即 HTTP 上报 ququ-server（与 UiMatch 相同的 fire-and-forget 通道，不写本地 jsonl）。
 
 server 端：`SimBattle` 原样存入 `raw_records`，并自 2026-08-02 起与 `UiMatch` 一样**解析进 `ui_match_results`、计入 `/api/winrate`**（批量模拟与真实对战共用同一 `CricketCombatContext` 战斗引擎，品种对阵胜负数据等价；注意模板蛐蛐是满状态假想个体）。改动前上报的存量 `SimBattle` 记录不回填，只进 `raw_records`。
 

@@ -955,7 +955,7 @@ namespace QuquData.Frontend
     }
 
     /// <summary>
-    /// 模拟对战窗口（IMGUI）：F8 开关。两个出战选择区（背包/品种模板）+ 次数输入 + 开始/取消 + 进度统计。
+    /// 模拟对战窗口（IMGUI）：F11 开关。两个出战选择区（背包/品种模板）+ 次数输入 + 开始/取消 + 进度统计。
     /// 宿主 GameObject 由主菜单初始化补丁一次性创建并 DontDestroyOnLoad。
     /// </summary>
     internal sealed class SimBattleWindow : MonoBehaviour
@@ -987,7 +987,7 @@ namespace QuquData.Frontend
         {
             try
             {
-                if (Input.GetKeyDown(KeyCode.F8))
+                if (Input.GetKeyDown(KeyCode.F11))
                     _visible = !_visible;
                 if (SimBattleRunner.Running)
                     SimBattleRunner.RunBatch(BatchPerFrame);
@@ -1006,7 +1006,7 @@ namespace QuquData.Frontend
             try
             {
                 LazyInit();
-                _windowRect = GUI.Window(20461, _windowRect, DrawWindow, "促织模拟对战 [ququ-data] F8 关闭");
+                _windowRect = GUI.Window(20461, _windowRect, DrawWindow, "促织模拟对战 [ququ-data] F11 关闭");
             }
             catch (Exception)
             {
