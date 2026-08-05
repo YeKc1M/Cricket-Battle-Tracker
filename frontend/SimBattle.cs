@@ -18,6 +18,7 @@ using GameData.Serializer;
 using GameData.Utilities;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace QuquData.Frontend
 {
@@ -972,6 +973,8 @@ namespace QuquData.Frontend
         private Vector2 _selfListScroll, _selfSubScroll, _enemyListScroll, _enemySubScroll;
         private string _countText = "10";
         private bool _initialized;
+        private GameObject _blockerGo;      // 窗口区域下方的透明 uGUI 阻挡面板（防点击穿透）
+        private RectTransform _blockerRect;
 
         /// <summary>创建窗口宿主（一次性 guard 由调用方保证，重复调用安全）。</summary>
         public static void EnsureCreated()
@@ -981,6 +984,59 @@ namespace QuquData.Frontend
             var go = new GameObject("QuquSimBattle");
             DontDestroyOnLoad(go);
             _instance = go.AddComponent<SimBattleWindow>();
+            _instance.CreateBlocker();
+        }
+
+        /// <summary>GUI 缩放系数：以 720p 为基准 1 倍，按屏幕高度放大，上限 2 倍（低分辨率不缩小）。</summary>
+        private static float ComputeGuiScale()
+        {
+            float scale = Screen.height / 720f;
+            return Mathf.Clamp(scale, 1f, 2f);
+        }
+
+        /// <summary>
+        /// 创建一个盖在游戏所有 UI 之上（sortOrder 最高）的全透明 Image，只垫在窗口矩形区域下方：
+        /// 点窗口时射线先命中它，游戏按钮收不到点击；窗口外与关闭窗口后游戏 UI 一切照常
+        /// （「观看对战动画」的原版界面操作不受影响，故不能做全屏模态阻挡）。
+        /// </summary>
+        private void CreateBlocker()
+        {
+            try
+            {
+                _blockerGo = new GameObject("QuquSimBattleClickBlocker", typeof(Canvas),
+                    typeof(GraphicRaycaster), typeof(Image));
+                DontDestroyOnLoad(_blockerGo);
+                Canvas canvas = _blockerGo.GetComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.sortingOrder = 32767;
+                Image image = _blockerGo.GetComponent<Image>();
+                image.color = new Color(0f, 0f, 0f, 0f); // 不可见但 raycastTarget 仍接收射线
+                image.raycastTarget = true;
+                _blockerRect = _blockerGo.GetComponent<RectTransform>();
+                _blockerRect.anchorMin = new Vector2(0f, 1f); // 左上锚点，与 IMGUI 坐标同向
+                _blockerRect.anchorMax = new Vector2(0f, 1f);
+                _blockerRect.pivot = new Vector2(0f, 1f);
+                _blockerGo.SetActive(false);
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] SimBattle click blocker create FAILED: {ex}");
+            }
+        }
+
+        /// <summary>每帧把阻挡面板同步到窗口当前屏幕像素矩形（窗口可拖动、分辨率可变）。</summary>
+        private void SyncBlocker()
+        {
+            if (_blockerGo == null)
+                return;
+            if (_blockerGo.activeSelf != _visible)
+                _blockerGo.SetActive(_visible);
+            if (!_visible)
+                return;
+            float scale = ComputeGuiScale();
+            _blockerRect.sizeDelta = new Vector2(_windowRect.width * scale, _windowRect.height * scale);
+            // IMGUI 原点在左上、y 向下；uGUI anchoredPosition 的 y 需翻转
+            _blockerRect.anchoredPosition = new Vector2(_windowRect.x * scale, -_windowRect.y * scale);
         }
 
         private void Update()
@@ -989,6 +1045,7 @@ namespace QuquData.Frontend
             {
                 if (Input.GetKeyDown(KeyCode.F11))
                     _visible = !_visible;
+                SyncBlocker();
                 if (SimBattleRunner.Running)
                     SimBattleRunner.RunBatch(BatchPerFrame);
                 SimBattleRunner.CheckInventoryTimeout();
@@ -1003,13 +1060,23 @@ namespace QuquData.Frontend
         {
             if (!_visible)
                 return;
+            Matrix4x4 oldMatrix = GUI.matrix;
             try
             {
                 LazyInit();
+                float scale = ComputeGuiScale();
+                GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
                 _windowRect = GUI.Window(20461, _windowRect, DrawWindow, "促织模拟对战 [ququ-data] F11 关闭");
+                // 放大后窗口可能拖出屏幕，按缩放后的可视范围 clamp 位置
+                _windowRect.x = Mathf.Clamp(_windowRect.x, 0f, Mathf.Max(0f, Screen.width / scale - _windowRect.width));
+                _windowRect.y = Mathf.Clamp(_windowRect.y, 0f, Mathf.Max(0f, Screen.height / scale - _windowRect.height));
             }
             catch (Exception)
             {
+            }
+            finally
+            {
+                GUI.matrix = oldMatrix;
             }
         }
 
