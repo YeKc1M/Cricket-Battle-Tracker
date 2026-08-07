@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.6.0")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.6.1")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -28,11 +28,13 @@ namespace QuquData.Frontend
             }
             CricketMatchRecorder.Init();
             ReadDebugModeSetting();
+            ReadCatchCountSetting();
         }
 
         public override void OnModSettingUpdate()
         {
             ReadDebugModeSetting();
+            ReadCatchCountSetting();
         }
 
         /// <summary>读取游戏内 Mod 设置的「Debug模式」开关。GetSetting 行为未实测，每步打日志方便排查。</summary>
@@ -51,6 +53,24 @@ namespace QuquData.Frontend
             catch (Exception ex)
             {
                 DebugLog.Log($"[ququ-data] Read DebugMode setting failed: {ex}");
+            }
+        }
+
+        /// <summary>读取游戏内 Mod 设置的「抓蛐蛐数量显示」开关（默认开），写入 CatchCountQuerier.Enabled。</summary>
+        private void ReadCatchCountSetting()
+        {
+            try
+            {
+                // 注意 GetSetting 第三参是 ref 而非 out
+                bool show = true;
+                bool ok = ModManager.GetSetting(this.ModIdStr, "ShowCatchCount", ref show);
+                DebugLog.Log($"[ququ-data] GetSetting(ShowCatchCount) returned {ok}, value={show}");
+                if (ok)
+                    CatchCountQuerier.Enabled = show;
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] Read ShowCatchCount setting failed: {ex}");
             }
         }
 

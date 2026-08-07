@@ -29,6 +29,9 @@ namespace QuquData.Frontend
         /// <summary>数据版本号：每次两路数据到齐合并后 +1，badge 据此判断需要重算文本。</summary>
         public static int DataVersion;
 
+        /// <summary>游戏内 Mod 设置「抓蛐蛐数量显示」开关（默认开）：关闭时不显示数量、也不发起数据请求。</summary>
+        public static bool Enabled = true;
+
         private static readonly Dictionary<(short color, short part), int> Counts =
             new Dictionary<(short color, short part), int>();
 
@@ -45,11 +48,13 @@ namespace QuquData.Frontend
             return Counts.TryGetValue((color, part), out int n) ? n : 0;
         }
 
-        /// <summary>打开抓蛐蛐页面 / 抓取结束时调用：并发拉背包与蛰室数据。加载中（未超时）直接忽略。</summary>
+        /// <summary>打开抓蛐蛐页面 / 抓取结束时调用：并发拉背包与蛰室数据。加载中（未超时）或开关关闭时直接忽略。</summary>
         public static void Refresh()
         {
             try
             {
+                if (!Enabled)
+                    return; // 设置开关关闭：不发起任何数据请求
                 if (_loading)
                 {
                     if ((DateTime.UtcNow - _requestUtc).TotalSeconds < RequestTimeoutSeconds)
@@ -227,6 +232,7 @@ namespace QuquData.Frontend
     /// 种类名走 CricketCombineHelper.CalcCricketName((colorId, partId)) 元组重载
     /// （注意：三参重载的 nameId 是物品模板 id，传 0 会恒返回模板 0 的名字）。
     /// 字体从 ViewCatchCricket.cricketNameText 借（自建 TMP 没有中文字体会显示方块）。
+    /// 显示受游戏内 Mod 设置「抓蛐蛐数量显示」开关控制（CatchCountQuerier.Enabled）：关闭时隐藏标签。
     /// </summary>
     internal sealed class CatchPlaceCountBadge : MonoBehaviour
     {
@@ -248,6 +254,8 @@ namespace QuquData.Frontend
                     CreateText(font);
                 _valid = _text != null;
                 _appliedVersion = -1; // 强制下一帧重算
+                if (!CatchCountQuerier.Enabled)
+                    _text.gameObject.SetActive(false); // 开关关闭：创建即隐藏，避免闪一下数量
             }
             catch (Exception ex)
             {
@@ -283,6 +291,20 @@ namespace QuquData.Frontend
         {
             if (!_valid || _text == null || _placeInfo == null)
                 return;
+            if (!CatchCountQuerier.Enabled)
+            {
+                // 设置开关关闭：隐藏标签，不显示数量
+                if (_text.gameObject.activeSelf)
+                    _text.gameObject.SetActive(false);
+                return;
+            }
+            if (!_text.gameObject.activeSelf)
+            {
+                // 开关刚从关切回开：恢复显示并强制重算，同时拉一次最新数据
+                _text.gameObject.SetActive(true);
+                _appliedVersion = -1;
+                CatchCountQuerier.Refresh();
+            }
             if (_appliedVersion == CatchCountQuerier.DataVersion)
                 return;
             try
