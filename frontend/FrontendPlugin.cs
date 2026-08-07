@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.6.1")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.6.2")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -29,12 +29,14 @@ namespace QuquData.Frontend
             CricketMatchRecorder.Init();
             ReadDebugModeSetting();
             ReadCatchCountSetting();
+            ReadInjuryHighlightSetting();
         }
 
         public override void OnModSettingUpdate()
         {
             ReadDebugModeSetting();
             ReadCatchCountSetting();
+            ReadInjuryHighlightSetting();
         }
 
         /// <summary>读取游戏内 Mod 设置的「Debug模式」开关。GetSetting 行为未实测，每步打日志方便排查。</summary>
@@ -71,6 +73,27 @@ namespace QuquData.Frontend
             catch (Exception ex)
             {
                 DebugLog.Log($"[ququ-data] Read ShowCatchCount setting failed: {ex}");
+            }
+        }
+
+        /// <summary>读取游戏内 Mod 设置的「蛰室受伤高亮」开关（默认开），写入 CricketCollectionInjuryHighlight.Enabled；变化时立即重算当前界面染色。</summary>
+        private void ReadInjuryHighlightSetting()
+        {
+            try
+            {
+                // 注意 GetSetting 第三参是 ref 而非 out
+                bool on = true;
+                bool ok = ModManager.GetSetting(this.ModIdStr, "HighlightInjuredCricket", ref on);
+                DebugLog.Log($"[ququ-data] GetSetting(HighlightInjuredCricket) returned {ok}, value={on}");
+                if (ok && on != CricketCollectionInjuryHighlight.Enabled)
+                {
+                    CricketCollectionInjuryHighlight.Enabled = on;
+                    CricketCollectionInjuryHighlight.ReapplyAll();
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] Read HighlightInjuredCricket setting failed: {ex}");
             }
         }
 

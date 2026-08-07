@@ -1,7 +1,7 @@
 return {
 	Title = "ququ-data",
 	Author = "ququ",
-	Version = "0.6.1.0",
+	Version = "0.6.2.0",
 	Description = "本地开发的数据 Mod：记录每场斗蛐蛐的双方信息、初始/结束状态和胜负，上报 ququ-server（Debug模式下额外写入本地 Mod/ququ-data/cricket_battles.jsonl）；在斗蛐蛐选将界面显示背包蛐蛐对当前敌方蛐蛐的历史胜率；按 F11 打开促织模拟对战调试页（双方可指定背包蛐蛐或任意品种模板，批量模拟并逐场上报）。",
 	BackendPlugins = {
 		[1] = "QuquDataBackend.dll",
@@ -28,6 +28,13 @@ return {
 			Key = "ShowCatchCount",
 			DisplayName = "抓蛐蛐数量显示",
 			Description = "开启后抓蛐蛐页面每个捕捉栏位显示该种类持有数量（背包+蛰室存活数）。",
+			DefaultValue = true,
+		},
+		[3] = {
+			SettingType = "Toggle",
+			Key = "HighlightInjuredCricket",
+			DisplayName = "蛰室受伤高亮",
+			Description = "开启后蛰室选择蛐蛐列表里，受伤（耐久未满或属性带伤）的蛐蛐名称显示为红色。",
 			DefaultValue = true,
 		},
 	},
