@@ -44,25 +44,27 @@
 
 | 字段 | 类型 | 游戏内名称 | 含义 |
 |---|---|---|---|
-| `Grade` | int | 品级 | 促织品级，1 最高（一品），9 最低 |
-| `Hp.Current` / `Hp.Max` | int | 耐力 | 三条战败资源之一；被"角力"攻击削减。归零则战败 |
-| `Sp.Current` / `Sp.Max` | int | 斗性 | 三条战败资源之一；被"气势"攻击削减。归零则战败 |
-| `Durability.Current` / `Durability.Max` | int | 耐久 | 三条战败资源之一；被"牙钳"攻击削减。归零则促织死亡 |
-| `Vigor` | int | 气势 | 攻击属性，攻击时削减对方斗性 |
-| `Strength` | int | 角力 | 攻击属性，攻击时削减对方耐力 |
-| `Bite` | int | 牙钳 | 攻击属性，攻击时削减对方耐久 |
-| `Damage` | int | 伤害 | 隐藏战斗属性 |
-| `Deadliness` | int | 致命 | 隐藏战斗属性 |
-| `Cripple` | int | 致残 | 隐藏战斗属性 |
-| `Defense` | int | 防御 | 隐藏战斗属性 |
-| `DamageReduce` | int | 减伤 | 隐藏战斗属性 |
-| `Counter` | int | 反击 | 隐藏战斗属性 |
+| `Grade` | int | 品级 | 促织品级。**界面战快照中恒为 0**：游戏 `CricketPartsItem → CricketCore` 隐式转换不写入品级（品级数值口径为 0~8 越大越好，但那只影响事件战的品级差判定，见 `docs/促织战斗机制.md`） |
+| `Hp` | string | 耐力 | `"当前/上限"`。三条战败资源之一；被**角力和牙钳**攻击削减。归零则战败 |
+| `Sp` | string | 斗性 | `"当前/上限"`。三条战败资源之一；被"鸣叫"（气势攻击）削减，暴击/反击的攻击也附带斗性伤害。归零则战败 |
+| `Durability` | string | 耐久 | `"当前/上限"`。三条战败资源之一；**只被未招架的暴击（每次 −1）和部分技能削减**。归零则促织死亡 |
+| `Vigor` | int | 气势 | 每回合开始气势高方"鸣叫"削对方斗性（量=自身气势）；暴击/反击攻击附带等于气势的斗性伤害；并决定先手概率（高方 80% 先手） |
+| `Strength` | int | 角力 | 攻击属性，削减对方**耐力**；用于反击链第 1/3/5… 段 |
+| `Bite` | int | 牙钳 | 攻击属性，同样削减对方**耐力**；用于首击与反击链第 2/4… 段 |
+| `Damage` | int | 伤害 | 隐藏属性：仅在**暴击时**加到本次伤害上 |
+| `Deadliness` | int | 致命 | 隐藏属性：暴击率（%），仅对角力/牙钳攻击判定 |
+| `Cripple` | int | 致残 | 隐藏属性：暴击且未被招架时，按 (致命+致残)% 概率造成一处随机新伤 |
+| `Defense` | int | 防御 | 隐藏属性：招架率（%）；招架减免本次伤害，并抵消暴击的耐久损伤与致残 |
+| `DamageReduce` | int | 减伤 | 隐藏属性：招架成功时从本次伤害中扣减（不招架不生效） |
+| `Counter` | int | 反击 | 隐藏属性：反击概率（%），每连锁一段递减 5% |
 | `Skill` | string | 促织技能 | 战斗技能枚举名（见下表），无技能时为 `None` |
-| `Injury` | object | 伤势 | 负值，按对应属性削弱蛐蛐（见下） |
+| `Injury` | object | 伤势 | 非负值，正数=受伤程度，按对应属性削弱蛐蛐（见下） |
 | `IsFail` | bool | 战败 | 耐力/斗性/耐久任一耗尽即为 true（`Final` 中有意义） |
 | `IsDie` | bool | 战死 | 耐久归零，促织死亡（`Final` 中有意义） |
 
-`Injury` 子字段：`Hp`（耐力伤势）、`Sp`（斗性伤势）、`Vigor`（气势伤势）、`Strength`（角力伤势）、`Bite`（牙钳伤势）。`Initial` 中的伤势是本局开始前就有的旧伤，`Final` 与 `Initial` 的差值是本局新受的伤。
+各属性在战斗公式中的确切作用（暴击/招架/反击链/回合流程）见 `docs/促织战斗机制.md`。
+
+`Injury` 子字段：`Hp`（耐力伤势）、`Sp`（斗性伤势）、`Vigor`（气势伤势）、`Strength`（角力伤势）、`Bite`（牙钳伤势）。属性类伤势每项 −1 点对应属性，耐力/斗性伤势每项 −5 点上限（`RandomNewInjury`）。`Initial` 中的伤势是本局开始前就有的旧伤，`Final` 与 `Initial` 的差值是本局新受的伤。
 
 ## Skill 枚举
 
@@ -107,27 +109,27 @@
     "ColorId": 109,
     "PartId": 66,
     "Initial": {
-      "Grade": 3,
-      "Hp": { "Current": 120, "Max": 120 },
-      "Sp": { "Current": 100, "Max": 100 },
-      "Durability": { "Current": 60, "Max": 80 },
+      "Grade": 0,
+      "Hp": "120/120",
+      "Sp": "100/100",
+      "Durability": "60/80",
       "Vigor": 55, "Strength": 40, "Bite": 48,
       "Damage": 10, "Deadliness": 5, "Cripple": 3,
       "Defense": 8, "DamageReduce": 4, "Counter": 6,
       "Skill": "AdvanceParry",
-      "Injury": { "Hp": 0, "Sp": -5, "Vigor": 0, "Strength": 0, "Bite": 0 },
+      "Injury": { "Hp": 0, "Sp": 1, "Vigor": 0, "Strength": 0, "Bite": 0 },
       "IsFail": false, "IsDie": false
     },
     "Final": {
-      "Grade": 3,
-      "Hp": { "Current": 84, "Max": 120 },
-      "Sp": { "Current": 100, "Max": 100 },
-      "Durability": { "Current": 52, "Max": 80 },
+      "Grade": 0,
+      "Hp": "84/120",
+      "Sp": "100/100",
+      "Durability": "52/80",
       "Vigor": 55, "Strength": 40, "Bite": 48,
       "Damage": 10, "Deadliness": 5, "Cripple": 3,
       "Defense": 8, "DamageReduce": 4, "Counter": 6,
       "Skill": "AdvanceParry",
-      "Injury": { "Hp": -2, "Sp": -5, "Vigor": 0, "Strength": 0, "Bite": -1 },
+      "Injury": { "Hp": 1, "Sp": 1, "Vigor": 0, "Strength": 0, "Bite": 1 },
       "IsFail": false, "IsDie": false
     }
   },
@@ -140,4 +142,4 @@
 - 中文属性名取自游戏官方文本（`ui_language.txt` 的 `LK_Cricket_Property_*` / `LK_Cricket_HiddenProperty_*`）。
 - 三条战败资源的判定来自游戏逻辑：`IsHalfFailHp/IsHalfFailSp/IsHalfFailDurability`（降至一半触发半败类技能）、归零战败。
 - 数据捕获点：前端 `CricketCombatContext.Simulate()` 前后快照 + `CricketCombatBlackBoard.StartCombat()` 取双方名字与归属。
-- 数值均为 int；`Time` 为本机时钟，精确到秒。
+- 除 `Hp`/`Sp`/`Durability` 为 `"当前/上限"` 字符串外，数值均为 int；`Time` 为本机时钟，精确到秒。

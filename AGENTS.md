@@ -65,6 +65,7 @@ deploy.sh                 编译并部署到 ../Mod/ququ-data/
 docs/
   UiMatch字段说明.md       UiMatch 记录每个字段的详细说明（改字段时必须同步更新）
   SimBattle字段说明.md     SimBattle（模拟对战）记录每个字段的详细说明（改字段时必须同步更新）
+  促织战斗机制.md          斗蛐蛐战斗机制（反编译确认）：属性作用、暴击/招架/反击/致残公式、回合流程
   cricket_battles.jsonl   真实输出的示例数据
 ```
 
