@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.6.2")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.6.3")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -30,6 +30,7 @@ namespace QuquData.Frontend
             ReadDebugModeSetting();
             ReadCatchCountSetting();
             ReadInjuryHighlightSetting();
+            ReadChickenAdoptionSetting();
         }
 
         public override void OnModSettingUpdate()
@@ -37,6 +38,7 @@ namespace QuquData.Frontend
             ReadDebugModeSetting();
             ReadCatchCountSetting();
             ReadInjuryHighlightSetting();
+            ReadChickenAdoptionSetting();
         }
 
         /// <summary>读取游戏内 Mod 设置的「Debug模式」开关。GetSetting 行为未实测，每步打日志方便排查。</summary>
@@ -94,6 +96,24 @@ namespace QuquData.Frontend
             catch (Exception ex)
             {
                 DebugLog.Log($"[ququ-data] Read HighlightInjuredCricket setting failed: {ex}");
+            }
+        }
+
+        /// <summary>读取游戏内 Mod 设置的「元鸡领养信息」开关（默认开），写入 ChickenAdoptionTip.Enabled。</summary>
+        private void ReadChickenAdoptionSetting()
+        {
+            try
+            {
+                // 注意 GetSetting 第三参是 ref 而非 out
+                bool show = true;
+                bool ok = ModManager.GetSetting(this.ModIdStr, "ShowChickenAdoptInfo", ref show);
+                DebugLog.Log($"[ququ-data] GetSetting(ShowChickenAdoptInfo) returned {ok}, value={show}");
+                if (ok)
+                    ChickenAdoptionTip.Enabled = show;
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] Read ShowChickenAdoptInfo setting failed: {ex}");
             }
         }
 
