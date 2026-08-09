@@ -1,8 +1,8 @@
 return {
 	Title = "ququ-data",
 	Author = "ququ",
-	Version = "0.6.3.0",
-	Description = "本地开发的数据 Mod：记录每场斗蛐蛐的双方信息、初始/结束状态和胜负，上报 ququ-server（Debug模式下额外写入本地 Mod/ququ-data/cricket_battles.jsonl）；在斗蛐蛐选将界面显示背包蛐蛐对当前敌方蛐蛐的历史胜率；在大地图悬停村庄时显示该村元鸡领养信息（名字与属性加成）；按 F11 打开促织模拟对战调试页（双方可指定背包蛐蛐或任意品种模板，批量模拟并逐场上报）。",
+	Version = "0.7.1.0",
+	Description = "本地开发的数据 Mod：记录每场斗蛐蛐的双方信息、初始/结束状态和胜负，上报 ququ-server（Debug模式下额外写入本地 Mod/ququ-data/cricket_battles.jsonl）；在斗蛐蛐选将界面显示背包蛐蛐对当前敌方蛐蛐的历史胜率；在大地图悬停村庄时显示该村元鸡领养信息（名字与属性加成）；按 F11 打开促织模拟对战调试页（双方可指定背包蛐蛐或任意品种模板，批量模拟并逐场上报）；促织灵性每满100弹出窗口自选成长属性（可在设置关闭恢复随机）。",
 	BackendPlugins = {
 		[1] = "QuquDataBackend.dll",
 	},
@@ -42,6 +42,13 @@ return {
 			Key = "ShowChickenAdoptInfo",
 			DisplayName = "元鸡领养信息",
 			Description = "开启后在大地图悬停村庄时显示该村是否可以领养元鸡：可领养时显示元鸡名字和属性加成，已被领养则显示已被领养。",
+			DefaultValue = true,
+		},
+		[5] = {
+			SettingType = "Toggle",
+			Key = "SpiritGrowthChoice",
+			DisplayName = "灵性成长自选",
+			Description = "开启后促织灵性每满100不再随机成长，改为弹出窗口让玩家自选要成长的属性（选择前成长保留在队列里）；关闭恢复原版随机。",
 			DefaultValue = true,
 		},
 	},

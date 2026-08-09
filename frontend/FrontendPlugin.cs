@@ -9,7 +9,7 @@ using TaiwuModdingLib.Core.Plugin;
 
 namespace QuquData.Frontend
 {
-    [PluginConfig("QuquDataFrontend", "ququ", "0.6.3")]
+    [PluginConfig("QuquDataFrontend", "ququ", "0.7.1")]
     public class FrontendPlugin : TaiwuRemakePlugin
     {
         private Harmony _harmony;
@@ -27,10 +27,12 @@ namespace QuquData.Frontend
                 DebugLog.Log($"[ququ-data] PatchAll FAILED: {ex}");
             }
             CricketMatchRecorder.Init();
+            SpiritGrowthChooserWindow.ModIdStr = this.ModIdStr;
             ReadDebugModeSetting();
             ReadCatchCountSetting();
             ReadInjuryHighlightSetting();
             ReadChickenAdoptionSetting();
+            ReadSpiritGrowthSetting();
         }
 
         public override void OnModSettingUpdate()
@@ -39,6 +41,7 @@ namespace QuquData.Frontend
             ReadCatchCountSetting();
             ReadInjuryHighlightSetting();
             ReadChickenAdoptionSetting();
+            ReadSpiritGrowthSetting();
         }
 
         /// <summary>读取游戏内 Mod 设置的「Debug模式」开关。GetSetting 行为未实测，每步打日志方便排查。</summary>
@@ -114,6 +117,24 @@ namespace QuquData.Frontend
             catch (Exception ex)
             {
                 DebugLog.Log($"[ququ-data] Read ShowChickenAdoptInfo setting failed: {ex}");
+            }
+        }
+
+        /// <summary>读取游戏内 Mod 设置的「灵性成长自选」开关（默认开），写入 SpiritGrowthChooserWindow.Enabled。</summary>
+        private void ReadSpiritGrowthSetting()
+        {
+            try
+            {
+                // 注意 GetSetting 第三参是 ref 而非 out
+                bool enabled = true;
+                bool ok = ModManager.GetSetting(this.ModIdStr, "SpiritGrowthChoice", ref enabled);
+                DebugLog.Log($"[ququ-data] GetSetting(SpiritGrowthChoice) returned {ok}, value={enabled}");
+                if (ok)
+                    SpiritGrowthChooserWindow.Enabled = enabled;
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Log($"[ququ-data] Read SpiritGrowthChoice setting failed: {ex}");
             }
         }
 

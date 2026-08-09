@@ -31,8 +31,16 @@
       <HintPath>..\Backend\GameData.ArchiveData.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="GameData.Combat.Cricket">
+      <HintPath>..\Backend\GameData.Combat.Cricket.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="GameData.Common">
       <HintPath>..\Backend\GameData.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GameData.Serializer">
+      <HintPath>..\Backend\GameData.Serializer.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="GameData.Shared">
